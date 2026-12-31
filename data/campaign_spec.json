@@ -1,0 +1,79 @@
+{
+  "total_chapters": 1,
+  "promotion_rules": [
+    {
+      "id": "promo_vanguard_to_knight",
+      "allowed_unit_ids": [
+        "unit_vanguard_01"
+      ],
+      "from_class": "vanguard",
+      "to_class": "knight",
+      "to_tier": 1,
+      "min_level": 1,
+      "required_items": [
+        "crest_knight"
+      ],
+      "granted_items": [],
+      "stat_delta": {
+        "hp": 8,
+        "atk": 3,
+        "def": 3,
+        "spd": 1,
+        "mov": 1
+      }
+    }
+  ],
+  "secret_shops": [
+    {
+      "id": "shop_ch01_hidden",
+      "name": "숨겨진 행상인",
+      "chapter": 1,
+      "unlock_flag": "found_ch01_note",
+      "tile": {
+        "x": 3,
+        "y": 2
+      },
+      "items": [
+        {
+          "item_id": "crest_knight",
+          "price": 500,
+          "stock": 1
+        },
+        {
+          "item_id": "herb_elixir",
+          "price": 100,
+          "stock": -1
+        }
+      ]
+    }
+  ],
+  "ending_flags": [
+    {
+      "id": "ending_true",
+      "title": "진정한 여명",
+      "epilogue": "숨겨진 기록과 유물을 모두 되찾아 대륙에 평화가 돌아왔습니다.",
+      "priority": 100,
+      "required_flags": [
+        "found_ch01_note"
+      ],
+      "relic_pool": [
+        "relic_dawn"
+      ],
+      "min_relics": 1
+    },
+    {
+      "id": "ending_normal",
+      "title": "여정의 끝",
+      "epilogue": "기사단의 첫 전투는 승리로 끝났습니다.",
+      "priority": 10,
+      "required_flags": [],
+      "relic_pool": [],
+      "min_relics": 0
+    }
+  ],
+  "relics": {
+    "relic_dawn": {
+      "name": "새벽의 문장"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "chapter": 1,
+  "turn_limit": 255,
+  "grid": {
+    "width": 16,
+    "height": 12
+  },
+  "treasure_chests": [
+    {
+      "chest_id": "chest_ch01_note",
+      "x": 2,
+      "y": 2,
+      "hidden": false,
+      "requires_search": true,
+      "unlock_flag": null,
+      "reward": {
+        "type": "flag",
+        "flag_id": "found_ch01_note"
+      }
+    },
+    {
+      "chest_id": "chest_ch01_gold",
+      "x": 4,
+      "y": 2,
+      "hidden": false,
+      "requires_search": true,
+      "unlock_flag": null,
+      "reward": {
+        "type": "gold",
+        "amount": 600
+      }
+    },
+    {
+      "chest_id": "chest_ch01_relic",
+      "x": 5,
+      "y": 2,
+      "hidden": true,
+      "requires_search": true,
+      "unlock_flag": "found_ch01_note",
+      "reward": {
+        "type": "relic",
+        "relic_id": "relic_dawn"
+      }
+    }
+  ]
+}

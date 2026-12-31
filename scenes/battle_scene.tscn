@@ -1,0 +1,35 @@
+[gd_scene format=3 uid="uid://dsnqpkkii0l0c"]
+
+[ext_resource type="Script" uid="uid://sr81c16p7cn2" path="res://scenes/battle_scene.gd" id="1"]
+[ext_resource type="Script" uid="uid://dx0fwle3uykg2" path="res://scripts/grid_pathfinder.gd" id="2"]
+[ext_resource type="Script" uid="uid://dogjajy7g1f14" path="res://scripts/turn_controller.gd" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/action_menu.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/secret_shop_modal.tscn" id="5"]
+
+[node name="BattleScene" type="Node2D" unique_id=220627778]
+script = ExtResource("1")
+
+[node name="TerrainLayer" type="TileMapLayer" parent="." unique_id=1924394861]
+
+[node name="GridPathfinder" type="Node" parent="." unique_id=890812141]
+script = ExtResource("2")
+
+[node name="TurnController" type="Node" parent="." unique_id=463805122]
+script = ExtResource("3")
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=196287758]
+
+[node name="StatusLabel" type="Label" parent="UI" unique_id=1913734604]
+offset_left = 20.0
+offset_top = 16.0
+offset_right = 600.0
+offset_bottom = 44.0
+text = "Status"
+
+[node name="ActionMenu" parent="UI" unique_id=1872126081 instance=ExtResource("4")]
+layout_mode = 3
+anchors_preset = 0
+
+[node name="SecretShopModal" parent="UI" unique_id=885534142 instance=ExtResource("5")]
+layout_mode = 3
+anchors_preset = 0
