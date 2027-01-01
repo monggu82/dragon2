@@ -210,12 +210,13 @@ func _default_epilogue(ending_id: String) -> String:
 func _on_ng_plus_pressed() -> void:
 	var save_node: Node = get_node_or_null("/root/SaveState")
 	if save_node != null:
-		NewGamePlusService.start_new_game_plus(
+		var ng_res := NewGamePlusService.start_new_game_plus(
 			save_node,
 			{"keep_relics": true, "keep_clear_records": true, "starting_gold": 500},
 			1,
 			true
 		)
+		print("NG+ start result: ", ng_res)
 	if ResourceLoader.exists(first_chapter_scene_path):
 		get_tree().change_scene_to_file(first_chapter_scene_path)
 

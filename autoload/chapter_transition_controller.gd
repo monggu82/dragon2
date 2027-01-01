@@ -68,8 +68,6 @@ func _apply_victory_flags(ending_id: String) -> void:
 		return
 
 	if _save_state.has_method("add_flag"):
-		if not cleared_flag_name.is_empty():
-			_save_state.add_flag(cleared_flag_name)
 		if not ending_id.is_empty():
 			_save_state.add_flag(ending_flag_prefix + ending_id)
 	elif _save_state.has_method("mark_dirty"):

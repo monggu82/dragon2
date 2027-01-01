@@ -75,7 +75,7 @@ func _spawn_minimal_units() -> void:
 	var hero := DummyUnit.new()
 	hero.unit_id = "unit_vanguard_01"
 	hero.faction = "ally"
-	hero.grid_pos = Vector2i(2, 2) # 기본 위치: 단서 보물상자 위
+	hero.grid_pos = Vector2i(2, 2)
 	hero.hp = 24
 	hero.max_hp = 24
 	hero.atk = 10
@@ -87,7 +87,7 @@ func _spawn_minimal_units() -> void:
 	var foe := DummyUnit.new()
 	foe.unit_id = "enemy_raider_01"
 	foe.faction = "enemy"
-	foe.grid_pos = Vector2i(3, 2) # 아군 바로 옆 (공격 테스트용)
+	foe.grid_pos = Vector2i(3, 2)
 	foe.hp = 12
 	foe.max_hp = 12
 	foe.atk = 6
@@ -126,7 +126,6 @@ func on_attack_button_pressed() -> void:
 	var cells := turn_controller.request_attack_targets()
 	if cells.is_empty():
 		return
-	# MVP 최소 구현: 사거리 내 첫 번째 적을 즉시 공격
 	var occ := _get_occupied_map(null)
 	var target: Node = occ[cells[0]]["unit"]
 	turn_controller.execute_player_attack(target)
@@ -164,7 +163,10 @@ func _update_status_label() -> void:
 		return
 	var h := allies[0] if not allies.is_empty() else null
 	var e := enemies[0] if not enemies.is_empty() else null
-	status_label.text = "Turn %d | Gold %d | Hero HP %d/%d | Enemy HP %d/%d" % [
+	var clear_count := NewGamePlusService.get_clear_count(SaveState)
+	status_label.text = "[Ch.%d | NG+%d] Turn %d | Gold %d | Hero HP %d/%d | Enemy HP %d/%d" % [
+		int(SaveState.chapter),
+		clear_count,
 		turn_controller.turn_number,
 		int(SaveState.gold),
 		int(h.hp) if h else 0, int(h.max_hp) if h else 0,

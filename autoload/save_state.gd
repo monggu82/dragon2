@@ -232,5 +232,6 @@ func _apply_dict(data: Dictionary) -> void:
 	for f in data.get("active_flags", []):
 		active_flags.append(str(f))
 
-	secret_shop_stock = _migrate_v2_to_v3(data).get("secret_shop_stock", {}).duplicate(true)
+	var raw_stock: Variant = data.get("secret_shop_stock", {})
+	secret_shop_stock = raw_stock.duplicate(true) if typeof(raw_stock) == TYPE_DICTIONARY else {}
 	state_changed.emit()
