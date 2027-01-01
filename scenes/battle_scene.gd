@@ -24,7 +24,7 @@ class DummyUnit extends Node2D:
 	var class_id: String = "vanguard"
 	var tier: int = 0
 	var level: int = 1
-	var unit_exp: int = 0
+	var exp: int = 0
 	var hp: int = 20
 	var max_hp: int = 20
 	var atk: int = 8
