@@ -8,6 +8,8 @@ signal transition_failed(reason: String)
 @export var defeat_scene_path: String = "res://scenes/game_over_scene.tscn"
 @export var auto_save_on_victory: bool = true
 @export var save_slot_on_victory: int = 1
+@export var cleared_flag_name: String = "game_cleared"
+@export var ending_flag_prefix: String = "ending_reached:"
 
 var _campaign_spec: Dictionary = {}
 var _current_chapter: int = 1
@@ -32,28 +34,27 @@ func on_chapter_finished(victory: bool, _reason: String) -> void:
 		_go_to_scene(defeat_scene_path, "defeat", "")
 		return
 
-	if _save_state != null:
-		_save_state.turn_number = 1
-		if auto_save_on_victory and _save_state.has_method("save_slot"):
-			_save_state.save_slot(save_slot_on_victory, true)
-
 	var total_chapters := int(_campaign_spec.get("total_chapters", _current_chapter))
 	if _current_chapter < total_chapters:
 		var next_chapter := _current_chapter + 1
 		if _save_state != null:
 			_save_state.chapter = next_chapter
+			_save_state.turn_number = 1
 			if _save_state.has_method("mark_dirty"):
 				_save_state.mark_dirty()
+			_save_if_enabled()
+
 		var next_path := chapter_scene_template % next_chapter
 		_go_to_scene(next_path, "next_chapter", "")
 		return
 
 	var ending_result := resolve_ending(_campaign_spec, _save_state)
 	var ending_id := str(ending_result.get("ending_id", "ending_normal"))
-	if _save_state != null and _save_state.has_method("add_flag"):
-		_save_state.add_flag("ending_reached:" + ending_id)
-		if auto_save_on_victory and _save_state.has_method("save_slot"):
-			_save_state.save_slot(save_slot_on_victory, true)
+
+	if _save_state != null:
+		_save_state.turn_number = 1
+		_apply_victory_flags(ending_id)
+		_save_if_enabled()
 
 	var target_ending_scene := str(ending_result.get("scene_path", ending_scene_path))
 	if target_ending_scene.is_empty():
@@ -62,17 +63,41 @@ func on_chapter_finished(victory: bool, _reason: String) -> void:
 	set_meta("last_ending_result", ending_result)
 	_go_to_scene(target_ending_scene, "ending", ending_id)
 
+func _apply_victory_flags(ending_id: String) -> void:
+	if _save_state == null:
+		return
+
+	if _save_state.has_method("add_flag"):
+		if not cleared_flag_name.is_empty():
+			_save_state.add_flag(cleared_flag_name)
+		if not ending_id.is_empty():
+			_save_state.add_flag(ending_flag_prefix + ending_id)
+	elif _save_state.has_method("mark_dirty"):
+		_save_state.mark_dirty()
+
+func _save_if_enabled() -> void:
+	if not auto_save_on_victory or _save_state == null:
+		return
+	if _save_state.has_method("save_slot"):
+		_save_state.save_slot(save_slot_on_victory, true)
+
 static func resolve_ending(campaign_spec: Dictionary, save_state: Node) -> Dictionary:
 	var endings: Array = campaign_spec.get("ending_flags", [])
 	var flag_set: Dictionary = {}
 	var relic_set: Dictionary = {}
 
 	if save_state != null:
-		for f in save_state.get("active_flags"):
-			flag_set[str(f)] = true
-		for r in save_state.get("collected_relics"):
-			relic_set[str(r)] = true
-			flag_set[str(r)] = true
+		var flags_val: Variant = save_state.get("active_flags")
+		if typeof(flags_val) == TYPE_ARRAY:
+			for f in flags_val:
+				flag_set[str(f)] = true
+
+		var relics_val: Variant = save_state.get("collected_relics")
+		if typeof(relics_val) == TYPE_ARRAY:
+			for r in relics_val:
+				var rel_id := str(r)
+				relic_set[rel_id] = true
+				flag_set[rel_id] = true
 
 	var candidates: Array[Dictionary] = []
 	for entry in endings:
