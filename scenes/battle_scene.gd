@@ -4,6 +4,7 @@ extends Node2D
 @export var campaign_spec_path: String = "res://data/campaign_spec.json"
 @export var chapter_data_path: String = "res://data/chapter_01.json"
 @export var fallback_tile_size: Vector2 = Vector2(64, 64)
+@export var save_slot_index: int = 1
 
 @onready var terrain_layer: TileMapLayer = $TerrainLayer
 @onready var pathfinder: GridPathfinder = $GridPathfinder
@@ -53,6 +54,7 @@ func _ready() -> void:
 		SaveState.gold = 600
 
 	for u in allies:
+		_apply_saved_unit_state(u)
 		ProgressionSystem.sync_unit_to_save(u, SaveState)
 
 	ChapterTransitionController.bind(turn_controller, campaign_spec, chapter_number, SaveState)
@@ -69,6 +71,58 @@ func _ready() -> void:
 	})
 	_sync_unit_world_positions()
 	_update_status_label()
+
+func _apply_saved_unit_state(unit: Node) -> void:
+	if unit == null or SaveState == null:
+		return
+	if typeof(SaveState.units) != TYPE_DICTIONARY:
+		return
+	var uid := str(unit.unit_id)
+	if not SaveState.units.has(uid):
+		return
+	var saved_val: Variant = SaveState.units[uid]
+	if typeof(saved_val) != TYPE_DICTIONARY:
+		return
+	var saved: Dictionary = saved_val
+
+	if saved.has("class_id"):
+		unit.class_id = str(saved["class_id"])
+	if saved.has("tier"):
+		unit.tier = int(saved["tier"])
+	if saved.has("level"):
+		unit.level = int(saved["level"])
+	if saved.has("exp"):
+		unit.exp = int(saved["exp"])
+	if saved.has("max_hp"):
+		unit.max_hp = int(saved["max_hp"])
+	if saved.has("hp"):
+		unit.hp = mini(int(saved["hp"]), int(unit.max_hp))
+	if saved.has("atk"):
+		unit.atk = int(saved["atk"])
+	if saved.has("def"):
+		unit.def = int(saved["def"])
+	if saved.has("spd"):
+		unit.spd = int(saved["spd"])
+	if saved.has("mov"):
+		unit.mov = int(saved["mov"])
+	if saved.has("inventory") and typeof(saved["inventory"]) == TYPE_ARRAY:
+		unit.inventory = (saved["inventory"] as Array).duplicate()
+
+func _normalize_shop_stock_ints() -> void:
+	if SaveState == null or not ("secret_shop_stock" in SaveState):
+		return
+	if typeof(SaveState.secret_shop_stock) != TYPE_DICTIONARY:
+		return
+	var normalized: Dictionary = {}
+	for shop_id in SaveState.secret_shop_stock.keys():
+		var shop_val: Variant = SaveState.secret_shop_stock[shop_id]
+		if typeof(shop_val) != TYPE_DICTIONARY:
+			continue
+		var items_out: Dictionary = {}
+		for item_id in (shop_val as Dictionary).keys():
+			items_out[str(item_id)] = maxi(0, int((shop_val as Dictionary)[item_id]))
+		normalized[str(shop_id)] = items_out
+	SaveState.secret_shop_stock = normalized
 
 func _load_json(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -99,18 +153,6 @@ func _spawn_minimal_units() -> void:
 	foe.def = 2
 	add_child(foe)
 	enemies.append(foe)
-
-	# 테스트용 더미 적: (3, 2) 적 처치 후 바로 승리하지 않고 이동·상점·상자 검증을 이어가기 위함
-	var dummy_foe := DummyUnit.new()
-	dummy_foe.unit_id = "enemy_dummy_02"
-	dummy_foe.faction = "enemy"
-	dummy_foe.grid_pos = Vector2i(6, 2)
-	dummy_foe.hp = 20
-	dummy_foe.max_hp = 20
-	dummy_foe.atk = 4
-	dummy_foe.def = 2
-	add_child(dummy_foe)
-	enemies.append(dummy_foe)
 
 func _has_valid_tile_set() -> bool:
 	return terrain_layer != null and terrain_layer.tile_set != null
@@ -324,6 +366,19 @@ func move_unit_to_cell(unit: Node, target_cell: Vector2i) -> bool:
 	_update_status_label()
 	return true
 
+func _persist_save_state(reason: String) -> void:
+	if SaveState == null:
+		return
+	SaveState.chapter = chapter_number
+	SaveState.turn_number = int(turn_controller.turn_number)
+	_normalize_shop_stock_ints()
+	for u in allies:
+		if u != null:
+			ProgressionSystem.sync_unit_to_save(u, SaveState)
+	SaveState.mark_dirty()
+	var ok := SaveState.save_slot(save_slot_index, true)
+	print("SaveState persist (%s, slot=%d): ok=%s" % [reason, save_slot_index, str(ok)])
+
 func on_attack_button_pressed() -> void:
 	var cells := turn_controller.request_attack_targets()
 	if cells.is_empty():
@@ -334,21 +389,38 @@ func on_attack_button_pressed() -> void:
 	_update_status_label()
 
 func on_promote_button_pressed() -> void:
+	var unit := turn_controller.active_unit
 	var rule: Dictionary = _last_action_menu_state.get("promote", {}).get("rule", {})
-	var res := PromotionService.apply_promotion(turn_controller.active_unit, rule, SaveState, true, 6)
+	var res := PromotionService.apply_promotion(unit, rule, SaveState, true, 6)
 	print("Promote result: ", res)
-	_refresh_action_menu(turn_controller.active_unit)
+	if res.get("ok", false) and unit != null:
+		if rule.has("to_class"):
+			unit.class_id = str(rule["to_class"])
+		if rule.has("to_tier"):
+			unit.tier = int(rule["to_tier"])
+		_persist_save_state("promote")
+	_refresh_action_menu(unit)
 	_update_status_label()
 
 func on_secret_shop_button_pressed(item_id: String = "", quantity: int = 1) -> void:
 	var unit := turn_controller.active_unit
-	var shop: Dictionary = _last_action_menu_state.get("secret_shop", {}).get("shop", {})
-	if unit == null or shop.is_empty():
+	var secret_state: Dictionary = _last_action_menu_state.get("secret_shop", {})
+	var shop: Dictionary = secret_state.get("shop", {})
+	if unit == null:
+		push_warning("SecretShop: active_unit is null")
+		return
+	if shop.is_empty():
+		push_warning("SecretShop: shop is empty at %s (state=%s)" % [str(unit.grid_pos), str(secret_state)])
 		return
 	if item_id.is_empty():
 		secret_shop_modal.open_shop(unit, shop, SaveState)
 		return
 	var res := SecretShopService.buy_item(shop, item_id, quantity, str(unit.unit_id), SaveState, chapter_number, unit.grid_pos, 6)
+	print("SecretShop buy result: ", res, " | unit.inventory=", unit.inventory, " | SaveState.gold=", SaveState.gold)
+	if res.get("ok", false):
+		if not unit.inventory.has(item_id):
+			unit.inventory.append(item_id)
+		_persist_save_state("secret_shop_buy")
 	secret_shop_modal.handle_purchase_result(res)
 	_refresh_action_menu(unit)
 	_update_status_label()
@@ -362,6 +434,8 @@ func on_search_button_pressed() -> void:
 		return
 	var res := TreasureService.search_or_open_chest(chapter_data, unit.grid_pos, unit, SaveState, true, 6)
 	print("Search result: ", res)
+	if res.get("ok", false):
+		_persist_save_state("search_chest")
 	_refresh_action_menu(unit)
 	_update_status_label()
 
