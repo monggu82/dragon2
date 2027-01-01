@@ -3,6 +3,7 @@ extends Node2D
 @export var chapter_number: int = 1
 @export var campaign_spec_path: String = "res://data/campaign_spec.json"
 @export var chapter_data_path: String = "res://data/chapter_01.json"
+@export var fallback_tile_size: Vector2 = Vector2(64, 64)
 
 @onready var terrain_layer: TileMapLayer = $TerrainLayer
 @onready var pathfinder: GridPathfinder = $GridPathfinder
@@ -17,6 +18,9 @@ var map_size: Vector2i = Vector2i(16, 12)
 var allies: Array[Node] = []
 var enemies: Array[Node] = []
 var _last_action_menu_state: Dictionary = {}
+var _movable_cells: Array[Vector2i] = []
+var _is_move_selection_active: bool = false
+var _selected_cell: Vector2i = Vector2i(-1, -1)
 
 class DummyUnit extends Node2D:
 	var unit_id: String = ""
@@ -63,6 +67,7 @@ func _ready() -> void:
 		"check_defeat_cb": Callable(self, "_check_defeat"),
 		"apply_exp_cb": Callable(self, "_apply_exp_callback"),
 	})
+	_sync_unit_world_positions()
 	_update_status_label()
 
 func _load_json(path: String) -> Dictionary:
@@ -95,23 +100,189 @@ func _spawn_minimal_units() -> void:
 	add_child(foe)
 	enemies.append(foe)
 
+	# 테스트용 더미 적: (3, 2) 적 처치 후 바로 승리하지 않고 이동·상점·상자 검증을 이어가기 위함
+	var dummy_foe := DummyUnit.new()
+	dummy_foe.unit_id = "enemy_dummy_02"
+	dummy_foe.faction = "enemy"
+	dummy_foe.grid_pos = Vector2i(6, 2)
+	dummy_foe.hp = 20
+	dummy_foe.max_hp = 20
+	dummy_foe.atk = 4
+	dummy_foe.def = 2
+	add_child(dummy_foe)
+	enemies.append(dummy_foe)
+
+func _has_valid_tile_set() -> bool:
+	return terrain_layer != null and terrain_layer.tile_set != null
+
+func _get_tile_size() -> Vector2:
+	if _has_valid_tile_set():
+		return Vector2(terrain_layer.tile_set.tile_size)
+	return fallback_tile_size
+
+func _cell_to_local_pos(cell: Vector2i) -> Vector2:
+	if _has_valid_tile_set():
+		return terrain_layer.map_to_local(cell)
+	var ts := _get_tile_size()
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * ts
+
+func _screen_to_map_cell(screen_pos: Vector2) -> Vector2i:
+	if terrain_layer == null:
+		return Vector2i(-1, -1)
+	var world_pos := get_canvas_transform().affine_inverse() * screen_pos
+	var local_pos := terrain_layer.to_local(world_pos)
+	if _has_valid_tile_set():
+		return terrain_layer.local_to_map(local_pos)
+	var ts := _get_tile_size()
+	if ts.x <= 0.0 or ts.y <= 0.0:
+		return Vector2i(-1, -1)
+	return Vector2i(floori(local_pos.x / ts.x), floori(local_pos.y / ts.y))
+
+func _sync_unit_world_positions() -> void:
+	for u in allies + enemies:
+		if u != null and u is Node2D:
+			(u as Node2D).position = _cell_to_local_pos(u.grid_pos)
+
 func _connect_signals() -> void:
 	turn_controller.phase_changed.connect(_on_phase_changed)
-	turn_controller.unit_moved.connect(func(_u, _p): _update_status_label())
-	action_menu.attack_pressed.connect(on_attack_button_pressed)
-	action_menu.promote_pressed.connect(on_promote_button_pressed)
-	action_menu.secret_shop_pressed.connect(func(): on_secret_shop_button_pressed())
-	action_menu.search_pressed.connect(on_search_button_pressed)
-	action_menu.wait_pressed.connect(func(): turn_controller.wait_active_unit())
+	turn_controller.unit_moved.connect(func(u, p):
+		if u != null and u is Node2D:
+			(u as Node2D).position = _cell_to_local_pos(p)
+		_update_status_label()
+	)
+	if action_menu.has_signal("attack_pressed"):
+		action_menu.attack_pressed.connect(on_attack_button_pressed)
+	if action_menu.has_signal("move_pressed"):
+		action_menu.move_pressed.connect(begin_move_selection)
+	if action_menu.has_signal("promote_pressed"):
+		action_menu.promote_pressed.connect(on_promote_button_pressed)
+	if action_menu.has_signal("secret_shop_pressed"):
+		action_menu.secret_shop_pressed.connect(func(): on_secret_shop_button_pressed())
+	if action_menu.has_signal("search_pressed"):
+		action_menu.search_pressed.connect(on_search_button_pressed)
+	if action_menu.has_signal("wait_pressed"):
+		action_menu.wait_pressed.connect(func(): turn_controller.wait_active_unit())
 	secret_shop_modal.item_purchase_requested.connect(on_secret_shop_button_pressed)
 	secret_shop_modal.closed.connect(func(): _refresh_action_menu(turn_controller.active_unit))
 
 func _on_phase_changed(next_phase: TurnController.Phase) -> void:
+	_is_move_selection_active = false
+	_movable_cells.clear()
 	if next_phase == TurnController.Phase.PLAYER_ACTION_MENU:
 		_refresh_action_menu(turn_controller.active_unit)
+	elif next_phase == TurnController.Phase.PLAYER_MOVE_SELECT:
+		action_menu.visible = false
+		begin_move_selection()
 	else:
 		action_menu.visible = false
 	_update_status_label()
+	queue_redraw()
+
+func begin_move_selection() -> void:
+	var unit := turn_controller.active_unit
+	if unit == null or unit.faction != "ally" or unit.hp <= 0:
+		return
+	_movable_cells = _compute_movable_cells(unit)
+	_is_move_selection_active = true
+	action_menu.visible = false
+	queue_redraw()
+
+func _compute_movable_cells(unit: Node) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if pathfinder != null and pathfinder.has_method("compute_move_range"):
+		var raw = pathfinder.compute_move_range(unit.grid_pos, int(unit.mov), map_size, _get_occupied_map(unit))
+		if typeof(raw) == TYPE_ARRAY:
+			for c in raw:
+				if typeof(c) == TYPE_VECTOR2I:
+					cells.append(c)
+	if cells.is_empty():
+		var mov := int(unit.mov)
+		for y in range(map_size.y):
+			for x in range(map_size.x):
+				var cell := Vector2i(x, y)
+				var dist := absi(cell.x - unit.grid_pos.x) + absi(cell.y - unit.grid_pos.y)
+				if dist <= mov and not _is_enemy_at(cell) and not _get_occupied_map(unit).has(cell):
+					cells.append(cell)
+	if not cells.has(unit.grid_pos):
+		cells.append(unit.grid_pos)
+	return cells
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hover_cell := _screen_to_map_cell(event.position)
+		if hover_cell != _selected_cell:
+			_selected_cell = hover_cell
+			queue_redraw()
+		return
+
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var cell := _screen_to_map_cell(event.position)
+		_selected_cell = cell
+		if _handle_tile_click(cell):
+			get_viewport().set_input_as_handled()
+		return
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_M:
+			begin_move_selection()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ESCAPE and _is_move_selection_active:
+			_is_move_selection_active = false
+			_movable_cells.clear()
+			_refresh_action_menu(turn_controller.active_unit)
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+
+func _handle_tile_click(cell: Vector2i) -> bool:
+	var unit := turn_controller.active_unit
+	if unit == null or unit.faction != "ally":
+		return false
+
+	if not _is_move_selection_active:
+		if cell == unit.grid_pos:
+			begin_move_selection()
+			return true
+		return false
+
+	if not _movable_cells.has(cell):
+		push_warning("이동 불가 칸 클릭: %s" % str(cell))
+		return false
+
+	return commit_move_to_cell(unit, cell)
+
+func commit_move_to_cell(unit: Node, target_cell: Vector2i) -> bool:
+	if not move_unit_to_cell(unit, target_cell):
+		return false
+
+	_is_move_selection_active = false
+	_movable_cells.clear()
+
+	if turn_controller.has_method("complete_player_move"):
+		turn_controller.complete_player_move(target_cell)
+	elif turn_controller.has_method("select_move_target"):
+		turn_controller.select_move_target(target_cell)
+	elif turn_controller.has_method("set_phase"):
+		turn_controller.set_phase(TurnController.Phase.PLAYER_ACTION_MENU)
+
+	_refresh_action_menu(unit)
+	_update_status_label()
+	queue_redraw()
+	return true
+
+func _draw() -> void:
+	var tile_size := _get_tile_size()
+
+	if _is_move_selection_active:
+		for cell in _movable_cells:
+			var local_center := to_local(terrain_layer.to_global(_cell_to_local_pos(cell))) if terrain_layer != null else _cell_to_local_pos(cell)
+			var rect := Rect2(local_center - tile_size * 0.5, tile_size)
+			draw_rect(rect, Color(0.20, 0.65, 1.00, 0.28), true)
+			draw_rect(rect, Color(0.55, 0.85, 1.00, 0.85), false, 2.0)
+
+	if _selected_cell.x >= 0 and _selected_cell.y >= 0 and _selected_cell.x < map_size.x and _selected_cell.y < map_size.y:
+		var local_center := to_local(terrain_layer.to_global(_cell_to_local_pos(_selected_cell))) if terrain_layer != null else _cell_to_local_pos(_selected_cell)
+		var rect := Rect2(local_center - tile_size * 0.5, tile_size)
+		draw_rect(rect, Color(1.0, 0.9, 0.2, 0.75), false, 2.0)
 
 func _refresh_action_menu(unit: Node) -> void:
 	if unit == null or unit.faction != "ally":
@@ -121,6 +292,37 @@ func _refresh_action_menu(unit: Node) -> void:
 	_last_action_menu_state = ActionMenuState.evaluate(unit, chapter_number, chapter_data, campaign_spec, SaveState, not cells.is_empty())
 	action_menu.bind_state(_last_action_menu_state)
 	action_menu.visible = true
+
+func _is_enemy_at(cell: Vector2i) -> bool:
+	for e in enemies:
+		if e != null and e.hp > 0 and e.grid_pos == cell:
+			return true
+	return false
+
+func _count_living_enemies() -> int:
+	var count := 0
+	for e in enemies:
+		if e != null and e.hp > 0:
+			count += 1
+	return count
+
+func move_unit_to_cell(unit: Node, target_cell: Vector2i) -> bool:
+	if unit == null or unit.hp <= 0:
+		return false
+	if target_cell.x < 0 or target_cell.x >= map_size.x or target_cell.y < 0 or target_cell.y >= map_size.y:
+		return false
+	if _is_enemy_at(target_cell):
+		push_warning("이동 차단: 대상 칸 %s 에 적이 있습니다." % str(target_cell))
+		return false
+	var occ := _get_occupied_map(unit)
+	if occ.has(target_cell):
+		push_warning("이동 차단: 대상 칸 %s 이 점유되어 있습니다." % str(target_cell))
+		return false
+	unit.grid_pos = target_cell
+	if unit is Node2D:
+		(unit as Node2D).position = _cell_to_local_pos(target_cell)
+	_update_status_label()
+	return true
 
 func on_attack_button_pressed() -> void:
 	var cells := turn_controller.request_attack_targets()
@@ -153,6 +355,11 @@ func on_secret_shop_button_pressed(item_id: String = "", quantity: int = 1) -> v
 
 func on_search_button_pressed() -> void:
 	var unit := turn_controller.active_unit
+	if unit == null:
+		return
+	if _is_enemy_at(unit.grid_pos):
+		push_warning("탐색 차단: 현재 칸 %s 에 적이 있습니다." % str(unit.grid_pos))
+		return
 	var res := TreasureService.search_or_open_chest(chapter_data, unit.grid_pos, unit, SaveState, true, 6)
 	print("Search result: ", res)
 	_refresh_action_menu(unit)
@@ -164,11 +371,14 @@ func _update_status_label() -> void:
 	var h := allies[0] if not allies.is_empty() else null
 	var e := enemies[0] if not enemies.is_empty() else null
 	var clear_count := NewGamePlusService.get_clear_count(SaveState)
-	status_label.text = "[Ch.%d | NG+%d] Turn %d | Gold %d | Hero HP %d/%d | Enemy HP %d/%d" % [
+	var mode_str := "MOVE" if _is_move_selection_active else "MENU"
+	status_label.text = "[Ch.%d | NG+%d] Turn %d | %s | Gold %d | Enemies %d | Hero HP %d/%d | Enemy HP %d/%d" % [
 		int(SaveState.chapter),
 		clear_count,
 		turn_controller.turn_number,
+		mode_str,
 		int(SaveState.gold),
+		_count_living_enemies(),
 		int(h.hp) if h else 0, int(h.max_hp) if h else 0,
 		int(e.hp) if e else 0, int(e.max_hp) if e else 0,
 	]
