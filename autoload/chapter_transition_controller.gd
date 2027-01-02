@@ -17,7 +17,7 @@ var _save_state: Node = null
 var _is_transitioning: bool = false
 
 func bind(turn_controller: TurnController, campaign_spec: Dictionary, current_chapter: int, save_state: Node) -> void:
-	_campaign_spec = campaign_spec.duplicate(true)
+	_campaign_spec = campaign_spec
 	_current_chapter = current_chapter
 	_save_state = save_state
 	_is_transitioning = false
@@ -68,6 +68,8 @@ func _apply_victory_flags(ending_id: String) -> void:
 		return
 
 	if _save_state.has_method("add_flag"):
+		if not cleared_flag_name.is_empty():
+			_save_state.add_flag(cleared_flag_name)
 		if not ending_id.is_empty():
 			_save_state.add_flag(ending_flag_prefix + ending_id)
 	elif _save_state.has_method("mark_dirty"):

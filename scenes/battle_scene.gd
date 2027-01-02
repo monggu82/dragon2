@@ -22,6 +22,8 @@ var _last_action_menu_state: Dictionary = {}
 var _movable_cells: Array[Vector2i] = []
 var _is_move_selection_active: bool = false
 var _selected_cell: Vector2i = Vector2i(-1, -1)
+var _has_tile_set: bool = false
+var _tile_size: Vector2 = Vector2(64, 64)
 
 class DummyUnit extends Node2D:
 	var unit_id: String = ""
@@ -42,18 +44,20 @@ class DummyUnit extends Node2D:
 	var inventory: Array = []
 
 func _ready() -> void:
+	_cache_tile_metrics()
 	campaign_spec = _load_json(campaign_spec_path)
 	chapter_data = _load_json(chapter_data_path)
 	_spawn_minimal_units()
 	_connect_signals()
 
-	var is_ng_plus: bool = false
-	if "active_flags" in SaveState:
-		is_ng_plus = SaveState.active_flags.has("game_cleared")
-	if not is_ng_plus and int(SaveState.gold) <= 0:
-		SaveState.gold = 600
+	if SaveState != null:
+		var is_ng_plus: bool = "active_flags" in SaveState and SaveState.active_flags.has("game_cleared")
+		if not is_ng_plus and int(SaveState.gold) <= 0:
+			SaveState.gold = 600
 
 	for u in allies:
+		if u == null:
+			continue
 		_apply_saved_unit_state(u)
 		ProgressionSystem.sync_unit_to_save(u, SaveState)
 
@@ -72,10 +76,12 @@ func _ready() -> void:
 	_sync_unit_world_positions()
 	_update_status_label()
 
+func _cache_tile_metrics() -> void:
+	_has_tile_set = terrain_layer != null and terrain_layer.tile_set != null
+	_tile_size = Vector2(terrain_layer.tile_set.tile_size) if _has_tile_set else fallback_tile_size
+
 func _apply_saved_unit_state(unit: Node) -> void:
-	if unit == null or SaveState == null:
-		return
-	if typeof(SaveState.units) != TYPE_DICTIONARY:
+	if unit == null or SaveState == null or typeof(SaveState.units) != TYPE_DICTIONARY:
 		return
 	var uid := str(unit.unit_id)
 	if not SaveState.units.has(uid):
@@ -113,9 +119,29 @@ func _normalize_shop_stock_ints() -> void:
 		return
 	if typeof(SaveState.secret_shop_stock) != TYPE_DICTIONARY:
 		return
+	var stock_dict: Dictionary = SaveState.secret_shop_stock
+	var needs_rebuild := false
+	for shop_id in stock_dict.keys():
+		if typeof(shop_id) != TYPE_STRING:
+			needs_rebuild = true
+			break
+		var shop_val: Variant = stock_dict[shop_id]
+		if typeof(shop_val) != TYPE_DICTIONARY:
+			needs_rebuild = true
+			break
+		for item_id in (shop_val as Dictionary).keys():
+			var qty_val: Variant = (shop_val as Dictionary)[item_id]
+			if typeof(item_id) != TYPE_STRING or typeof(qty_val) != TYPE_INT or int(qty_val) < 0:
+				needs_rebuild = true
+				break
+		if needs_rebuild:
+			break
+	if not needs_rebuild:
+		return
+
 	var normalized: Dictionary = {}
-	for shop_id in SaveState.secret_shop_stock.keys():
-		var shop_val: Variant = SaveState.secret_shop_stock[shop_id]
+	for shop_id in stock_dict.keys():
+		var shop_val: Variant = stock_dict[shop_id]
 		if typeof(shop_val) != TYPE_DICTIONARY:
 			continue
 		var items_out: Dictionary = {}
@@ -154,34 +180,27 @@ func _spawn_minimal_units() -> void:
 	add_child(foe)
 	enemies.append(foe)
 
-func _has_valid_tile_set() -> bool:
-	return terrain_layer != null and terrain_layer.tile_set != null
-
-func _get_tile_size() -> Vector2:
-	if _has_valid_tile_set():
-		return Vector2(terrain_layer.tile_set.tile_size)
-	return fallback_tile_size
-
 func _cell_to_local_pos(cell: Vector2i) -> Vector2:
-	if _has_valid_tile_set():
+	if _has_tile_set:
 		return terrain_layer.map_to_local(cell)
-	var ts := _get_tile_size()
-	return (Vector2(cell) + Vector2(0.5, 0.5)) * ts
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * _tile_size
 
 func _screen_to_map_cell(screen_pos: Vector2) -> Vector2i:
 	if terrain_layer == null:
 		return Vector2i(-1, -1)
 	var world_pos := get_canvas_transform().affine_inverse() * screen_pos
 	var local_pos := terrain_layer.to_local(world_pos)
-	if _has_valid_tile_set():
+	if _has_tile_set:
 		return terrain_layer.local_to_map(local_pos)
-	var ts := _get_tile_size()
-	if ts.x <= 0.0 or ts.y <= 0.0:
+	if _tile_size.x <= 0.0 or _tile_size.y <= 0.0:
 		return Vector2i(-1, -1)
-	return Vector2i(floori(local_pos.x / ts.x), floori(local_pos.y / ts.y))
+	return Vector2i(floori(local_pos.x / _tile_size.x), floori(local_pos.y / _tile_size.y))
 
 func _sync_unit_world_positions() -> void:
-	for u in allies + enemies:
+	for u in allies:
+		if u != null and u is Node2D:
+			(u as Node2D).position = _cell_to_local_pos(u.grid_pos)
+	for u in enemies:
 		if u != null and u is Node2D:
 			(u as Node2D).position = _cell_to_local_pos(u.grid_pos)
 
@@ -231,19 +250,27 @@ func begin_move_selection() -> void:
 
 func _compute_movable_cells(unit: Node) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
+	var occ := _get_occupied_map(unit)
 	if pathfinder != null and pathfinder.has_method("compute_move_range"):
-		var raw = pathfinder.compute_move_range(unit.grid_pos, int(unit.mov), map_size, _get_occupied_map(unit))
+		var raw = pathfinder.compute_move_range(unit.grid_pos, int(unit.mov), map_size, occ)
 		if typeof(raw) == TYPE_ARRAY:
 			for c in raw:
 				if typeof(c) == TYPE_VECTOR2I:
 					cells.append(c)
 	if cells.is_empty():
+		var blocked := {}
+		for k in occ.keys():
+			blocked[k] = true
+		for e in enemies:
+			if e != null and e.hp > 0:
+				blocked[e.grid_pos] = true
+
 		var mov := int(unit.mov)
+		var origin: Vector2i = unit.grid_pos
 		for y in range(map_size.y):
 			for x in range(map_size.x):
 				var cell := Vector2i(x, y)
-				var dist := absi(cell.x - unit.grid_pos.x) + absi(cell.y - unit.grid_pos.y)
-				if dist <= mov and not _is_enemy_at(cell) and not _get_occupied_map(unit).has(cell):
+				if absi(cell.x - origin.x) + absi(cell.y - origin.y) <= mov and not blocked.has(cell):
 					cells.append(cell)
 	if not cells.has(unit.grid_pos):
 		cells.append(unit.grid_pos)
@@ -279,17 +306,14 @@ func _handle_tile_click(cell: Vector2i) -> bool:
 	var unit := turn_controller.active_unit
 	if unit == null or unit.faction != "ally":
 		return false
-
 	if not _is_move_selection_active:
 		if cell == unit.grid_pos:
 			begin_move_selection()
 			return true
 		return false
-
 	if not _movable_cells.has(cell):
 		push_warning("이동 불가 칸 클릭: %s" % str(cell))
 		return false
-
 	return commit_move_to_cell(unit, cell)
 
 func commit_move_to_cell(unit: Node, target_cell: Vector2i) -> bool:
@@ -306,24 +330,22 @@ func commit_move_to_cell(unit: Node, target_cell: Vector2i) -> bool:
 	elif turn_controller.has_method("set_phase"):
 		turn_controller.set_phase(TurnController.Phase.PLAYER_ACTION_MENU)
 
-	_refresh_action_menu(unit)
-	_update_status_label()
+	_refresh_and_update_hud(unit)
 	queue_redraw()
 	return true
 
 func _draw() -> void:
-	var tile_size := _get_tile_size()
+	var half := _tile_size * 0.5
+	var offset := terrain_layer.position if (_has_tile_set and terrain_layer != null) else Vector2.ZERO
 
 	if _is_move_selection_active:
 		for cell in _movable_cells:
-			var local_center := to_local(terrain_layer.to_global(_cell_to_local_pos(cell))) if terrain_layer != null else _cell_to_local_pos(cell)
-			var rect := Rect2(local_center - tile_size * 0.5, tile_size)
+			var rect := Rect2(offset + _cell_to_local_pos(cell) - half, _tile_size)
 			draw_rect(rect, Color(0.20, 0.65, 1.00, 0.28), true)
 			draw_rect(rect, Color(0.55, 0.85, 1.00, 0.85), false, 2.0)
 
 	if _selected_cell.x >= 0 and _selected_cell.y >= 0 and _selected_cell.x < map_size.x and _selected_cell.y < map_size.y:
-		var local_center := to_local(terrain_layer.to_global(_cell_to_local_pos(_selected_cell))) if terrain_layer != null else _cell_to_local_pos(_selected_cell)
-		var rect := Rect2(local_center - tile_size * 0.5, tile_size)
+		var rect := Rect2(offset + _cell_to_local_pos(_selected_cell) - half, _tile_size)
 		draw_rect(rect, Color(1.0, 0.9, 0.2, 0.75), false, 2.0)
 
 func _refresh_action_menu(unit: Node) -> void:
@@ -334,6 +356,10 @@ func _refresh_action_menu(unit: Node) -> void:
 	_last_action_menu_state = ActionMenuState.evaluate(unit, chapter_number, chapter_data, campaign_spec, SaveState, not cells.is_empty())
 	action_menu.bind_state(_last_action_menu_state)
 	action_menu.visible = true
+
+func _refresh_and_update_hud(unit: Node) -> void:
+	_refresh_action_menu(unit)
+	_update_status_label()
 
 func _is_enemy_at(cell: Vector2i) -> bool:
 	for e in enemies:
@@ -392,15 +418,13 @@ func on_promote_button_pressed() -> void:
 	var unit := turn_controller.active_unit
 	var rule: Dictionary = _last_action_menu_state.get("promote", {}).get("rule", {})
 	var res := PromotionService.apply_promotion(unit, rule, SaveState, true, 6)
-	print("Promote result: ", res)
 	if res.get("ok", false) and unit != null:
 		if rule.has("to_class"):
 			unit.class_id = str(rule["to_class"])
 		if rule.has("to_tier"):
 			unit.tier = int(rule["to_tier"])
 		_persist_save_state("promote")
-	_refresh_action_menu(unit)
-	_update_status_label()
+	_refresh_and_update_hud(unit)
 
 func on_secret_shop_button_pressed(item_id: String = "", quantity: int = 1) -> void:
 	var unit := turn_controller.active_unit
@@ -416,14 +440,12 @@ func on_secret_shop_button_pressed(item_id: String = "", quantity: int = 1) -> v
 		secret_shop_modal.open_shop(unit, shop, SaveState)
 		return
 	var res := SecretShopService.buy_item(shop, item_id, quantity, str(unit.unit_id), SaveState, chapter_number, unit.grid_pos, 6)
-	print("SecretShop buy result: ", res, " | unit.inventory=", unit.inventory, " | SaveState.gold=", SaveState.gold)
 	if res.get("ok", false):
 		if not unit.inventory.has(item_id):
 			unit.inventory.append(item_id)
 		_persist_save_state("secret_shop_buy")
 	secret_shop_modal.handle_purchase_result(res)
-	_refresh_action_menu(unit)
-	_update_status_label()
+	_refresh_and_update_hud(unit)
 
 func on_search_button_pressed() -> void:
 	var unit := turn_controller.active_unit
@@ -433,11 +455,9 @@ func on_search_button_pressed() -> void:
 		push_warning("탐색 차단: 현재 칸 %s 에 적이 있습니다." % str(unit.grid_pos))
 		return
 	var res := TreasureService.search_or_open_chest(chapter_data, unit.grid_pos, unit, SaveState, true, 6)
-	print("Search result: ", res)
 	if res.get("ok", false):
 		_persist_save_state("search_chest")
-	_refresh_action_menu(unit)
-	_update_status_label()
+	_refresh_and_update_hud(unit)
 
 func _update_status_label() -> void:
 	if status_label == null:

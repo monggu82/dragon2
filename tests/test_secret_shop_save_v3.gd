@@ -1,7 +1,6 @@
 extends SceneTree
 
 const SAVE_STATE_SCRIPT := preload("res://autoload/save_state.gd")
-const SHOP_SERVICE_SCRIPT := preload("res://scripts/secret_shop_service.gd")
 const TEST_SLOT := 99
 
 var _failures: Array[String] = []
