@@ -37,7 +37,7 @@ func to_dict() -> Dictionary:
 		"units": units.duplicate(true),
 		"collected_relics": collected_relics.duplicate(),
 		"active_flags": active_flags.duplicate(),
-		"secret_shop_stock": secret_shop_stock.duplicate(true),
+		"secret_shop_stock": _normalize_secret_shop_stock(secret_shop_stock),
 	}
 
 func save_slot(slot: int = 1, force: bool = false) -> bool:
@@ -185,35 +185,42 @@ func _migrate_v1_to_v2(data: Dictionary) -> Dictionary:
 	if not out.has("turn_number"):
 		out["turn_number"] = 1
 
-	var units_map: Dictionary = out.get("units", {})
-	if typeof(units_map) == TYPE_DICTIONARY:
-		for unit_id in units_map.keys():
-			var u: Dictionary = units_map[unit_id]
+	var raw_units: Variant = out.get("units", {})
+	var units_map: Dictionary = {}
+	if typeof(raw_units) == TYPE_DICTIONARY:
+		for unit_id in (raw_units as Dictionary).keys():
+			var u_val: Variant = (raw_units as Dictionary)[unit_id]
+			if typeof(u_val) != TYPE_DICTIONARY:
+				continue
+			var u: Dictionary = (u_val as Dictionary).duplicate(true)
 			if not u.has("inventory"):
 				u["inventory"] = []
 			if not u.has("tier"):
 				u["tier"] = 0
-			units_map[unit_id] = u
+			units_map[str(unit_id)] = u
 	out["units"] = units_map
 	return out
 
 func _migrate_v2_to_v3(data: Dictionary) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)
-	var normalized_stock: Dictionary = {}
-	var raw_stock: Variant = out.get("secret_shop_stock", {})
-	if typeof(raw_stock) == TYPE_DICTIONARY:
-		for shop_id in raw_stock.keys():
-			var items_val: Variant = raw_stock[shop_id]
-			if typeof(items_val) != TYPE_DICTIONARY:
-				continue
-			var clean_items: Dictionary = {}
-			for item_id in items_val.keys():
-				var qty := int(items_val[item_id])
-				if qty >= 0:
-					clean_items[str(item_id)] = qty
-			normalized_stock[str(shop_id)] = clean_items
-	out["secret_shop_stock"] = normalized_stock
+	out["secret_shop_stock"] = _normalize_secret_shop_stock(out.get("secret_shop_stock", {}))
 	return out
+
+func _normalize_secret_shop_stock(raw_stock: Variant) -> Dictionary:
+	var normalized: Dictionary = {}
+	if typeof(raw_stock) != TYPE_DICTIONARY:
+		return normalized
+	for shop_id in (raw_stock as Dictionary).keys():
+		var items_val: Variant = (raw_stock as Dictionary)[shop_id]
+		if typeof(items_val) != TYPE_DICTIONARY:
+			continue
+		var clean_items: Dictionary = {}
+		for item_id in (items_val as Dictionary).keys():
+			var qty := int((items_val as Dictionary)[item_id])
+			if qty >= 0:
+				clean_items[str(item_id)] = qty
+		normalized[str(shop_id)] = clean_items
+	return normalized
 
 func _apply_dict(data: Dictionary) -> void:
 	schema_version = int(data.get("schema_version", CURRENT_SCHEMA_VERSION))
@@ -232,6 +239,5 @@ func _apply_dict(data: Dictionary) -> void:
 	for f in data.get("active_flags", []):
 		active_flags.append(str(f))
 
-	var raw_stock: Variant = data.get("secret_shop_stock", {})
-	secret_shop_stock = raw_stock.duplicate(true) if typeof(raw_stock) == TYPE_DICTIONARY else {}
+	secret_shop_stock = _normalize_secret_shop_stock(data.get("secret_shop_stock", {}))
 	state_changed.emit()
