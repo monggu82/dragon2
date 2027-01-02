@@ -27,6 +27,46 @@ var _override_root: Node = null
 
 func _ready() -> void:
 	run_bootstrap(_override_root)
+	_setup_hud_fallback()
+
+func _setup_hud_fallback() -> void:
+	var ending_btn := get_node_or_null("HUD/Panel/VBox/EndingButton") as Button
+	var return_btn := get_node_or_null("HUD/Panel/VBox/ReturnChapter1Button") as Button
+	var info_label := get_node_or_null("HUD/Panel/VBox/InfoLabel") as Label
+	if info_label != null:
+		var ch_val := chapter_number
+		var gold_val := 0
+		var save_node := get_node_or_null("/root/SaveState")
+		if save_node != null and "gold" in save_node:
+			gold_val = int(save_node.gold)
+		info_label.text = "챕터 %d | 골드 %d | 전용 맵 씬 준비 중" % [ch_val, gold_val]
+	if ending_btn != null and not ending_btn.pressed.is_connected(_on_hud_ending_pressed):
+		ending_btn.pressed.connect(_on_hud_ending_pressed)
+	if return_btn != null and not return_btn.pressed.is_connected(_on_hud_return_ch1_pressed):
+		return_btn.pressed.connect(_on_hud_return_ch1_pressed)
+
+func _on_hud_ending_pressed() -> void:
+	var ctrl := get_node_or_null("/root/ChapterTransitionController")
+	if ctrl != null and "_is_transitioning" in ctrl:
+		ctrl._is_transitioning = false
+	var save_node := get_node_or_null("/root/SaveState")
+	if save_node != null:
+		NewGamePlusService.mark_game_cleared(save_node, "ending_normal", save_slot, true)
+	if ResourceLoader.exists("res://scenes/ending_scene.tscn"):
+		get_tree().change_scene_to_file("res://scenes/ending_scene.tscn")
+
+func _on_hud_return_ch1_pressed() -> void:
+	var ctrl := get_node_or_null("/root/ChapterTransitionController")
+	if ctrl != null:
+		if "_is_transitioning" in ctrl:
+			ctrl._is_transitioning = false
+		if "_current_chapter" in ctrl:
+			ctrl._current_chapter = 1
+	var save_node := get_node_or_null("/root/SaveState")
+	if save_node != null and "chapter" in save_node:
+		save_node.chapter = 1
+	if ResourceLoader.exists("res://scenes/battle_scene.tscn"):
+		get_tree().change_scene_to_file("res://scenes/battle_scene.tscn")
 
 func run_bootstrap(
 	root_override: Node = null,

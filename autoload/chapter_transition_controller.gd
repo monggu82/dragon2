@@ -4,6 +4,7 @@ signal transition_started(target_scene_path: String, mode: String, ending_id: St
 signal transition_failed(reason: String)
 
 @export var chapter_scene_template: String = "res://scenes/chapter_%02d.tscn"
+@export var fallback_battle_scene_path: String = "res://scenes/battle_scene.tscn"
 @export var ending_scene_path: String = "res://scenes/ending_scene.tscn"
 @export var defeat_scene_path: String = "res://scenes/game_over_scene.tscn"
 @export var auto_save_on_victory: bool = true

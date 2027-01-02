@@ -4,6 +4,7 @@ extends Control
 @export var campaign_spec_path: String = "res://data/campaign_spec.json"
 @export var title_scene_path: String = "res://scenes/title_scene.tscn"
 @export var first_chapter_scene_path: String = "res://scenes/chapter_01.tscn"
+@export var fallback_battle_scene_path: String = "res://scenes/battle_scene.tscn"
 @export var transition_controller_path: NodePath = NodePath("/root/ChapterTransitionController")
 @export var panel_size: Vector2 = Vector2(560, 380)
 
@@ -18,6 +19,8 @@ extends Control
 
 var _campaign_spec: Dictionary = {}
 var _ending_result: Dictionary = {}
+var _is_starting_ng_plus: bool = false
+var _is_returning: bool = false
 
 func _ready() -> void:
 	_apply_center_layout()
@@ -207,19 +210,91 @@ func _default_epilogue(ending_id: String) -> String:
 		_:
 			return "여정의 기록이 저장되었습니다."
 
+func _set_buttons_disabled(disabled: bool) -> void:
+	if ng_plus_button != null:
+		ng_plus_button.disabled = disabled
+	if return_button != null:
+		return_button.disabled = disabled
+
+func _resolve_ng_plus_target_scene() -> String:
+	if not first_chapter_scene_path.is_empty() and ResourceLoader.exists(first_chapter_scene_path):
+		return first_chapter_scene_path
+	if not fallback_battle_scene_path.is_empty() and ResourceLoader.exists(fallback_battle_scene_path):
+		return fallback_battle_scene_path
+	return ""
+
+func _dismiss_overlay_if_not_current_scene() -> void:
+	if not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	if tree.current_scene != self:
+		visible = false
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		queue_free()
+
 func _on_ng_plus_pressed() -> void:
+	if _is_starting_ng_plus:
+		return
+	_is_starting_ng_plus = true
+	_set_buttons_disabled(true)
+
 	var save_node: Node = get_node_or_null("/root/SaveState")
 	if save_node != null:
-		var ng_res := NewGamePlusService.start_new_game_plus(
+		NewGamePlusService.start_new_game_plus(
 			save_node,
 			{"keep_relics": true, "keep_clear_records": true, "starting_gold": 500},
 			1,
 			true
 		)
-		print("NG+ start result: ", ng_res)
-	if ResourceLoader.exists(first_chapter_scene_path):
-		get_tree().change_scene_to_file(first_chapter_scene_path)
+
+	var ctrl: Node = get_node_or_null(transition_controller_path)
+	if ctrl != null:
+		if "_is_transitioning" in ctrl:
+			ctrl._is_transitioning = false
+		if "_current_chapter" in ctrl:
+			ctrl._current_chapter = 1
+
+	var target_path := _resolve_ng_plus_target_scene()
+	if target_path.is_empty():
+		push_error("NG+ target scene not found: %s / %s" % [first_chapter_scene_path, fallback_battle_scene_path])
+		_set_buttons_disabled(false)
+		_is_starting_ng_plus = false
+		return
+
+	if not is_inside_tree():
+		return
+	var err := get_tree().change_scene_to_file(target_path)
+	if err != OK:
+		push_error("NG+ change_scene_to_file failed (%d): %s" % [err, target_path])
+		_set_buttons_disabled(false)
+		_is_starting_ng_plus = false
+		return
+
+	_dismiss_overlay_if_not_current_scene()
 
 func _on_return_pressed() -> void:
-	if ResourceLoader.exists(title_scene_path):
-		get_tree().change_scene_to_file(title_scene_path)
+	if _is_returning:
+		return
+	_is_returning = true
+	_set_buttons_disabled(true)
+
+	var ctrl: Node = get_node_or_null(transition_controller_path)
+	if ctrl != null and "_is_transitioning" in ctrl:
+		ctrl._is_transitioning = false
+
+	if not is_inside_tree():
+		return
+	if not title_scene_path.is_empty() and ResourceLoader.exists(title_scene_path):
+		var err := get_tree().change_scene_to_file(title_scene_path)
+		if err != OK:
+			push_error("Return change_scene_to_file failed (%d): %s" % [err, title_scene_path])
+			_set_buttons_disabled(false)
+			_is_returning = false
+		else:
+			_dismiss_overlay_if_not_current_scene()
+	else:
+		push_warning("Title scene not found: %s" % title_scene_path)
+		_set_buttons_disabled(false)
+		_is_returning = false

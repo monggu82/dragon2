@@ -10,6 +10,8 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
+first_chapter_scene_path = "res://scenes/battle_scene.tscn"
+fallback_battle_scene_path = "res://scenes/battle_scene.tscn"
 
 [node name="Panel" type="PanelContainer" parent="."]
 layout_mode = 0

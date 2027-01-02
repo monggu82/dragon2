@@ -14,3 +14,33 @@ bootstrap_path = NodePath("..")
 battle_scene_path = NodePath("..")
 secret_shop_ui_path = NodePath("../UI/SecretShopModal")
 warn_on_missing_nodes = false
+
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 100
+
+[node name="Panel" type="PanelContainer" parent="HUD"]
+offset_left = 200.0
+offset_top = 120.0
+offset_right = 760.0
+offset_bottom = 360.0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="HUD/Panel/VBox"]
+layout_mode = 2
+text = "CHAPTER 2"
+
+[node name="InfoLabel" type="Label" parent="HUD/Panel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "2장 전투 씬이 로드되었습니다."
+
+[node name="EndingButton" type="Button" parent="HUD/Panel/VBox"]
+layout_mode = 2
+text = "엔딩으로 이동"
+
+[node name="ReturnChapter1Button" type="Button" parent="HUD/Panel/VBox"]
+layout_mode = 2
+text = "1장(전투 씬)으로 복귀"
