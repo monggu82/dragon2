@@ -1,0 +1,103 @@
+{
+  "chapter_id": 2,
+  "title": "Chapter 2: Border Crossing",
+  "map_size": {
+    "width": 12,
+    "height": 10
+  },
+  "victory_condition": {
+    "type": "defeat_boss",
+    "target_unit_id": "enemy_ch02_boss"
+  },
+  "defeat_condition": {
+    "type": "leader_defeated",
+    "target_unit_id": "ally_leader"
+  },
+  "allies": [
+    {
+      "unit_id": "ally_leader",
+      "spawn": [
+        2,
+        8
+      ]
+    },
+    {
+      "unit_id": "ally_knight",
+      "spawn": [
+        3,
+        8
+      ]
+    }
+  ],
+  "enemies": [
+    {
+      "unit_id": "enemy_ch02_guard_1",
+      "archetype": "soldier",
+      "spawn": [
+        6,
+        4
+      ]
+    },
+    {
+      "unit_id": "enemy_ch02_guard_2",
+      "archetype": "archer",
+      "spawn": [
+        8,
+        3
+      ]
+    },
+    {
+      "unit_id": "enemy_ch02_boss",
+      "archetype": "captain",
+      "spawn": [
+        10,
+        2
+      ]
+    }
+  ],
+  "hidden_tiles": [
+    {
+      "tile": [
+        1,
+        1
+      ],
+      "type": "treasure",
+      "item_id": "item_healing_elixir"
+    },
+    {
+      "tile": [
+        10,
+        8
+      ],
+      "type": "relic",
+      "relic_id": "relic_silver_oath"
+    }
+  ],
+  "secret_shops": [
+    {
+      "shop_id": "shop_ch02_hidden",
+      "tile": [
+        5,
+        1
+      ],
+      "inventory": [
+        {
+          "item_id": "crest_paladin",
+          "price": 1500,
+          "initial_stock": 1
+        },
+        {
+          "item_id": "item_strength_tonic",
+          "price": 800,
+          "initial_stock": 2
+        }
+      ]
+    }
+  ],
+  "clear_rewards": {
+    "gold": 1200,
+    "flags_on_clear": [
+      "chapter_02_cleared"
+    ]
+  }
+}
