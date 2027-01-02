@@ -8,8 +8,6 @@ signal transition_failed(reason: String)
 @export var defeat_scene_path: String = "res://scenes/game_over_scene.tscn"
 @export var auto_save_on_victory: bool = true
 @export var save_slot_on_victory: int = 1
-@export var cleared_flag_name: String = "game_cleared"
-@export var ending_flag_prefix: String = "ending_reached:"
 
 var _campaign_spec: Dictionary = {}
 var _current_chapter: int = 1
@@ -53,8 +51,12 @@ func on_chapter_finished(victory: bool, _reason: String) -> void:
 
 	if _save_state != null:
 		_save_state.turn_number = 1
-		_apply_victory_flags(ending_id)
-		_save_if_enabled()
+		NewGamePlusService.mark_game_cleared(
+			_save_state,
+			ending_id,
+			save_slot_on_victory,
+			auto_save_on_victory
+		)
 
 	var target_ending_scene := str(ending_result.get("scene_path", ending_scene_path))
 	if target_ending_scene.is_empty():
@@ -62,18 +64,6 @@ func on_chapter_finished(victory: bool, _reason: String) -> void:
 
 	set_meta("last_ending_result", ending_result)
 	_go_to_scene(target_ending_scene, "ending", ending_id)
-
-func _apply_victory_flags(ending_id: String) -> void:
-	if _save_state == null:
-		return
-
-	if _save_state.has_method("add_flag"):
-		if not cleared_flag_name.is_empty():
-			_save_state.add_flag(cleared_flag_name)
-		if not ending_id.is_empty():
-			_save_state.add_flag(ending_flag_prefix + ending_id)
-	elif _save_state.has_method("mark_dirty"):
-		_save_state.mark_dirty()
 
 func _save_if_enabled() -> void:
 	if not auto_save_on_victory or _save_state == null:
