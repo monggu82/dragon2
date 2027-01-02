@@ -502,3 +502,33 @@ func _check_defeat() -> bool:
 func _apply_exp_callback(unit: Node, exp_gain: int) -> int:
 	var res := ProgressionSystem.apply_exp(unit, exp_gain, {}, SaveState, null)
 	return int(res.get("levels_gained", 0))
+
+var _runtime_chapter_data: Dictionary = {}
+var _runtime_treasure_chests: Array = []
+
+func apply_chapter_runtime_data(_chapter_number: int, runtime_data: Dictionary) -> void:
+	_runtime_chapter_data = runtime_data.duplicate(true)
+	_runtime_treasure_chests = (runtime_data.get("treasure_chests", []) as Array).duplicate(true)
+	chapter_data = _runtime_chapter_data
+	if not _runtime_treasure_chests.is_empty():
+		chapter_data["treasure_chests"] = _runtime_treasure_chests
+
+func register_treasure_chest(chest: Dictionary) -> void:
+	_runtime_treasure_chests.append(chest.duplicate(true))
+	chapter_data["treasure_chests"] = _runtime_treasure_chests
+
+func spawn_chapter_unit(unit_entry: Dictionary, is_ally: bool, coords: Vector2i, world_pos: Vector2) -> void:
+	var u := DummyUnit.new()
+	u.unit_id = str(unit_entry.get("unit_id", "unit_unknown"))
+	u.faction = "ally" if is_ally else "enemy"
+	u.class_id = str(unit_entry.get("archetype", "vanguard" if is_ally else "soldier"))
+	u.grid_pos = coords
+	u.position = world_pos
+	add_child(u)
+	if is_ally:
+		allies.append(u)
+		if SaveState != null:
+			_apply_saved_unit_state(u)
+			ProgressionSystem.sync_unit_to_save(u, SaveState)
+	else:
+		enemies.append(u)

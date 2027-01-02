@@ -6,10 +6,11 @@
 [node name="Chapter02" type="Node2D"]
 script = ExtResource("1_bootstrap")
 chapter_number = 2
+turn_controller_path = NodePath("TurnController")
 
 [node name="Handlers" type="Node" parent="."]
 script = ExtResource("2_handlers")
 bootstrap_path = NodePath("..")
-unit_spawner_path = NodePath("../UnitSpawner")
-hidden_tile_system_path = NodePath("../HiddenTileSystem")
-secret_shop_ui_path = NodePath("../SecretShopUI")
+battle_scene_path = NodePath("..")
+secret_shop_ui_path = NodePath("../UI/SecretShopModal")
+warn_on_missing_nodes = true
