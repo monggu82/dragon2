@@ -68,11 +68,28 @@ class DummyUnit extends Node2D:
 	var unit_inventory: Array = []
 
 func _ready() -> void:
+	var _ng_cnt := _read_ng_plus_clear_count()
+	var _ng_gold := int(SaveState.gold) if (SaveState != null and "gold" in SaveState) else -1
+	var _ng_relics := SaveState.collected_relics if (SaveState != null and "collected_relics" in SaveState) else []
+	print("[NG_PLUS] ready ch=%d save_ch=%d clear_count=%d gold=%d relics=%s" % [
+		chapter_number,
+		int(SaveState.chapter) if (SaveState != null and "chapter" in SaveState) else -1,
+		_ng_cnt,
+		_ng_gold,
+		str(_ng_relics),
+	])
 	_cache_tile_metrics()
-	if SaveState != null and "chapter" in SaveState and int(SaveState.chapter) > chapter_number:
-		print("[CHAPTER] pre-load sync chapter_number %d -> %d from SaveState" % [chapter_number, int(SaveState.chapter)])
-		chapter_number = int(SaveState.chapter)
+	if SaveState != null and "chapter" in SaveState:
+		var saved_ch := int(SaveState.chapter)
+		var is_ng_plus_clear := ("active_flags" in SaveState and SaveState.active_flags.has("game_cleared"))
+		if saved_ch > chapter_number and not (is_ng_plus_clear and chapter_number >= 2 and saved_ch <= 1):
+			print("[CHAPTER] pre-load sync chapter_number %d -> %d from SaveState" % [chapter_number, saved_ch])
+			chapter_number = saved_ch
 	campaign_spec = _load_json(campaign_spec_path)
+	if campaign_spec.is_empty():
+		campaign_spec = {"total_chapters": 2}
+	elif int(campaign_spec.get("total_chapters", 2)) < 2:
+		campaign_spec["total_chapters"] = 2
 	var resolved_chapter_path := _resolve_chapter_data_path(chapter_number)
 	if resolved_chapter_path != "":
 		chapter_data_path = resolved_chapter_path
@@ -190,6 +207,7 @@ func _normalize_shop_stock_ints() -> void:
 func _resolve_chapter_data_path(ch: int) -> String:
 	var candidates: Array[String] = [
 		"res://data/chapter_%02d.json" % ch,
+		"res://data/chapters/chapter_%02d.json" % ch,
 		"res://data/chapter_%d.json" % ch,
 	]
 	for p in candidates:
@@ -389,7 +407,6 @@ func _ensure_victory_overlay() -> void:
 		return
 	var layer := CanvasLayer.new()
 	layer.name = "VictoryOverlayLayer"
-	# Keep above BattleScene UI (0) while staying below modal ending/NG+ layers if any.
 	layer.layer = 50
 	add_child(layer)
 
@@ -425,6 +442,7 @@ func _ensure_victory_overlay() -> void:
 	vbox.add_child(title_lbl)
 
 	var info_lbl := Label.new()
+	info_lbl.custom_minimum_size = Vector2(400, 0)
 	info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_lbl.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(info_lbl)
@@ -456,7 +474,7 @@ func _read_ng_plus_clear_count() -> int:
 	if SaveState == null:
 		return 0
 	if "clear_count" in SaveState:
-		return int(SaveState.clear_count)
+		return int(NewGamePlusService.get_clear_count(SaveState))
 	return int(NewGamePlusService.get_clear_count(SaveState))
 
 func _is_ending_or_ng_plus_node(node: Node) -> bool:
@@ -498,6 +516,10 @@ func _dismiss_external_ending_overlays(reason: String) -> int:
 func _trigger_ng_plus_chapter_reset(target_chapter: int) -> void:
 	if _ng_plus_reload_pending:
 		return
+	var total_ch := int(campaign_spec.get("total_chapters", 2)) if typeof(campaign_spec) == TYPE_DICTIONARY else 2
+	if target_chapter <= 1 and total_ch >= 2 and chapter_number == 1:
+		print("[NG_GUARD] blocked premature chapter 1 NG+ reset (total_chapters=%d)" % total_ch)
+		return
 	_ng_plus_reload_pending = true
 	_victory_shown_for_chapter = -1
 	_sync_victory_overlay(false)
@@ -508,30 +530,47 @@ func _trigger_ng_plus_chapter_reset(target_chapter: int) -> void:
 	var data_path := _resolve_chapter_data_path(target_chapter)
 	if data_path != "":
 		chapter_data_path = data_path
-	print("[NG+] restarting into chapter %d (%s)" % [target_chapter, chapter_data_path])
+	print("[NG+] restarting into chapter %d (%s) stack_guard" % [target_chapter, chapter_data_path])
 	var tree := get_tree()
 	if tree != null:
-		var dedicated := "res://scenes/chapter_%02d.tscn" % target_chapter
-		if ResourceLoader.exists(dedicated):
-			tree.change_scene_to_file(dedicated)
-		else:
-			tree.reload_current_scene()
+		var battle_candidates := [
+			"res://scenes/chapter_%02d_battle.tscn" % target_chapter,
+			"res://scenes/battle_scene.tscn",
+			"res://scenes/chapter_%02d.tscn" % target_chapter,
+		]
+		for path in battle_candidates:
+			if ResourceLoader.exists(path):
+				tree.change_scene_to_file(path)
+				return
+		tree.reload_current_scene()
 
 func _process(_delta: float) -> void:
-	if _ng_plus_reload_pending or SaveState == null:
+	if _ng_plus_reload_pending or SaveState == null or not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null or tree.root == null:
 		return
 	var cur_clear := _read_ng_plus_clear_count()
 	var save_ch: int = int(SaveState.chapter) if ("chapter" in SaveState) else chapter_number
-	if _ng_plus_cycle_seen >= 0 and cur_clear > _ng_plus_cycle_seen and save_ch <= 1 and chapter_number > 1:
-		print("[NG+] detected clear_count %d -> %d with save_chapter=%d" % [_ng_plus_cycle_seen, cur_clear, save_ch])
+	if _ng_plus_cycle_seen >= 0 and cur_clear > _ng_plus_cycle_seen:
+		var prev_clear := _ng_plus_cycle_seen
 		_ng_plus_cycle_seen = cur_clear
-		_trigger_ng_plus_chapter_reset(maxi(1, save_ch))
+		print("[NG_GUARD] clear_count %d -> %d (chapter=%d, save_ch=%d, victory_shown=%d)" % [
+			prev_clear, cur_clear, chapter_number, save_ch, _victory_shown_for_chapter
+		])
+		if save_ch <= 1 and chapter_number > 1 and not _has_external_ending_or_transition_ui():
+			print("[NG+] detected clear_count %d -> %d with save_chapter=%d" % [prev_clear, cur_clear, save_ch])
+			_trigger_ng_plus_chapter_reset(maxi(1, save_ch))
 
 func _has_external_ending_or_transition_ui() -> bool:
+	if not is_inside_tree():
+		return false
 	var tree := get_tree()
 	if tree == null or tree.root == null:
 		return false
 	for child in tree.root.get_children():
+		if child == null or not is_instance_valid(child):
+			continue
 		if child == self or child == _victory_layer:
 			continue
 		if child is EndingScene:
@@ -598,21 +637,29 @@ func _on_retry_chapter_pressed() -> void:
 		_persist_save_state("retry_chapter")
 	get_tree().reload_current_scene()
 
+var _last_logged_phase: int = -1
+var _last_logged_turn: int = -1
+var _phase_log_count: int = 0
+const MAX_PHASE_LOGS: int = 40
+
 func _on_phase_changed(next_phase: TurnController.Phase) -> void:
-	var tree := get_tree()
-	var cur_scene: String = str(tree.current_scene.name) if (tree != null and tree.current_scene != null) else "null"
-	var root_child_names: Array[String] = []
-	if get_tree() != null and get_tree().root != null:
-		for c in get_tree().root.get_children():
-			root_child_names.append(str(c.name))
-	print("[TURN] phase_changed -> %s (turn=%d, active=%s, scene=%s, root=%s, save_ch=%d)" % [
-		str(next_phase),
-		int(turn_controller.turn_number) if turn_controller != null else -1,
-		str(turn_controller.active_unit.unit_id) if (turn_controller != null and turn_controller.active_unit != null) else "null",
-		cur_scene,
-		str(root_child_names),
-		int(SaveState.chapter) if SaveState != null else -1,
-	])
+	var cur_turn: int = int(turn_controller.turn_number) if turn_controller != null else -1
+	var cur_phase: int = int(next_phase)
+	if (cur_phase != _last_logged_phase or cur_turn != _last_logged_turn) and _phase_log_count < MAX_PHASE_LOGS:
+		_last_logged_phase = cur_phase
+		_last_logged_turn = cur_turn
+		_phase_log_count += 1
+		var tree := get_tree()
+		var cur_scene: String = str(tree.current_scene.name) if (tree != null and tree.current_scene != null) else "null"
+		print("[TURN] phase=%d turn=%d active=%s scene=%s save_ch=%d" % [
+			cur_phase,
+			cur_turn,
+			str(turn_controller.active_unit.unit_id) if (turn_controller != null and turn_controller.active_unit != null) else "null",
+			cur_scene,
+			int(SaveState.chapter) if SaveState != null else -1,
+		])
+		if _phase_log_count == MAX_PHASE_LOGS:
+			print("[TURN] phase log throttled (max %d)" % MAX_PHASE_LOGS)
 	_is_move_selection_active = false
 	_movable_cells.clear()
 	_refresh_attackable_cells(turn_controller.active_unit)
@@ -757,6 +804,10 @@ func _extract_cell_from_entry(entry: Variant) -> Vector2i:
 	if typeof(entry) != TYPE_DICTIONARY:
 		return Vector2i(-1, -1)
 	var d: Dictionary = entry
+	if d.has("spawn") and typeof(d["spawn"]) == TYPE_ARRAY and (d["spawn"] as Array).size() >= 2:
+		return Vector2i(int((d["spawn"] as Array)[0]), int((d["spawn"] as Array)[1]))
+	if d.has("tile") and typeof(d["tile"]) == TYPE_ARRAY and (d["tile"] as Array).size() >= 2:
+		return Vector2i(int((d["tile"] as Array)[0]), int((d["tile"] as Array)[1]))
 	if d.has("pos") and typeof(d["pos"]) == TYPE_VECTOR2I:
 		return d["pos"]
 	if d.has("coords") and typeof(d["coords"]) == TYPE_ARRAY and (d["coords"] as Array).size() >= 2:
@@ -764,15 +815,6 @@ func _extract_cell_from_entry(entry: Variant) -> Vector2i:
 	if d.has("x") and d.has("y"):
 		return Vector2i(int(d["x"]), int(d["y"]))
 	return Vector2i(-1, -1)
-
-func _short_unit_tag(unit: Node) -> String:
-	var faction_tag := "A" if str(unit.unit_faction) == "ally" else "E"
-	var uid := str(unit.unit_id)
-	if uid.find("vanguard") != -1:
-		faction_tag = "VAN"
-	elif uid.find("raider") != -1:
-		faction_tag = "RDR"
-	return "%s %d/%d" % [faction_tag, int(unit.unit_hp), int(unit.unit_max_hp)]
 
 func _draw() -> void:
 	var half := _tile_size * 0.5
@@ -788,22 +830,40 @@ func _draw() -> void:
 				draw_rect(rect, bg, true)
 				draw_rect(rect, Color(0.35, 0.39, 0.46, 0.65), false, 1.0)
 
+		# Draw treasure chests & hidden tiles (both adapted chests and raw hidden_tiles)
+		var drawn_chest_cells: Dictionary = {}
 		var chests: Array = chapter_data.get("treasure_chests", [])
-		if not chests.is_empty():
-			for c in chests:
-				var cell := _extract_cell_from_entry(c)
-				if cell.x >= 0 and cell.y >= 0:
-					var center := offset + _cell_to_local_pos(cell)
-					draw_rect(Rect2(center - Vector2(10, 10), Vector2(20, 20)), Color(0.95, 0.78, 0.20, 0.95), true)
-					draw_rect(Rect2(center - Vector2(10, 10), Vector2(20, 20)), Color(0.25, 0.18, 0.02, 1.0), false, 2.0)
+		for c in chests:
+			var cell := _extract_cell_from_entry(c)
+			if cell.x >= 0 and cell.y >= 0 and not drawn_chest_cells.has(cell):
+				drawn_chest_cells[cell] = true
+				var center := offset + _cell_to_local_pos(cell)
+				var is_hidden := typeof(c) == TYPE_DICTIONARY and bool((c as Dictionary).get("hidden", false))
+				var fill := Color(0.95, 0.78, 0.20, 0.92) if not is_hidden else Color(0.95, 0.85, 0.32, 0.58)
+				draw_rect(Rect2(center - Vector2(11, 11), Vector2(22, 22)), fill, true)
+				draw_rect(Rect2(center - Vector2(11, 11), Vector2(22, 22)), Color(0.25, 0.18, 0.02, 1.0), false, 2.0)
+				if font != null:
+					draw_string(font, center + Vector2(-8, 4), "H" if is_hidden else "C", HORIZONTAL_ALIGNMENT_CENTER, 16, 10, Color(0.1, 0.08, 0.0, 1.0))
+
+		var hidden_tiles: Array = chapter_data.get("hidden_tiles", [])
+		for h in hidden_tiles:
+			var cell := _extract_cell_from_entry(h)
+			if cell.x >= 0 and cell.y >= 0 and not drawn_chest_cells.has(cell):
+				drawn_chest_cells[cell] = true
+				var center := offset + _cell_to_local_pos(cell)
+				draw_rect(Rect2(center - Vector2(11, 11), Vector2(22, 22)), Color(0.95, 0.85, 0.32, 0.58), true)
+				draw_rect(Rect2(center - Vector2(11, 11), Vector2(22, 22)), Color(0.98, 0.92, 0.45, 0.95), false, 1.5)
+				if font != null:
+					draw_string(font, center + Vector2(-8, 4), "H", HORIZONTAL_ALIGNMENT_CENTER, 16, 10, Color(0.1, 0.08, 0.0, 1.0))
 
 		var secret_shops: Array = chapter_data.get("secret_shops", [])
-		if not secret_shops.is_empty():
-			for s in secret_shops:
-				var cell := _extract_cell_from_entry(s)
-				if cell.x >= 0 and cell.y >= 0:
-					var center := offset + _cell_to_local_pos(cell)
-					draw_circle(center, 11.0, Color(0.75, 0.35, 0.95, 0.95))
+		for s in secret_shops:
+			var cell := _extract_cell_from_entry(s)
+			if cell.x >= 0 and cell.y >= 0:
+				var center := offset + _cell_to_local_pos(cell)
+				draw_circle(center, 11.0, Color(0.75, 0.35, 0.95, 0.95))
+				if font != null:
+					draw_string(font, center + Vector2(-8, 4), "S", HORIZONTAL_ALIGNMENT_CENTER, 16, 10, Color(1, 1, 1, 1))
 
 	if _is_move_selection_active:
 		for cell in _movable_cells:
@@ -832,8 +892,6 @@ func _draw() -> void:
 		var rect := Rect2(offset + _cell_to_local_pos(_selected_cell) - half, _tile_size)
 		draw_rect(rect, Color(1.0, 0.9, 0.2, 0.85), false, 2.5)
 
-
-
 func _draw_unit_marker(unit: Node, offset: Vector2, half: Vector2, font: Font, fill_color: Color, is_active: bool) -> void:
 	var cell: Vector2i = unit.unit_grid_pos
 	var rect := Rect2(offset + _cell_to_local_pos(cell) - half + Vector2(4, 4), _tile_size - Vector2(8, 8))
@@ -858,12 +916,100 @@ func _draw_unit_marker(unit: Node, offset: Vector2, half: Vector2, font: Font, f
 		draw_string(font, hp_pos + Vector2(1, 1), hp_line, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 6, 10, Color(0.0, 0.0, 0.0, 0.9))
 		draw_string(font, hp_pos, hp_line, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 6, 10, Color(1, 1, 1, 1))
 
+func _find_attackable_enemy_targets(unit: Node) -> Array[Node]:
+	var targets: Array[Node] = []
+	if unit == null or unit.unit_hp <= 0:
+		return targets
+	var min_r: int = maxi(1, int(unit.unit_min_range)) if ("unit_min_range" in unit) else 1
+	var max_r: int = maxi(min_r, int(unit.unit_max_range)) if ("unit_max_range" in unit) else 1
+	var origin: Vector2i = unit.unit_grid_pos
+	for e in enemies:
+		if e == null or not is_instance_valid(e) or int(e.unit_hp) <= 0:
+			continue
+		var dist: int = absi(int(e.unit_grid_pos.x) - origin.x) + absi(int(e.unit_grid_pos.y) - origin.y)
+		if dist >= min_r and dist <= max_r:
+			targets.append(e)
+	return targets
+
+func _has_attack_target_in_range(unit: Node) -> bool:
+	if unit == null or unit.unit_faction != "ally" or int(unit.unit_hp) <= 0:
+		return false
+	if pathfinder != null and pathfinder.has_method("compute_attack_range"):
+		var cells = pathfinder.compute_attack_range(
+			unit.unit_grid_pos,
+			unit.unit_min_range,
+			unit.unit_max_range,
+			map_size,
+			_get_occupied_map(null),
+			"enemy",
+			true
+		)
+		if typeof(cells) == TYPE_ARRAY and not (cells as Array).is_empty():
+			return true
+	if not _attackable_cells.is_empty():
+		for c in _attackable_cells:
+			if _is_enemy_at(c):
+				return true
+	return not _find_attackable_enemy_targets(unit).is_empty()
+
+func _resolve_secret_shop_at_cell(cell: Vector2i) -> Dictionary:
+	var shops: Array = chapter_data.get("secret_shops", [])
+	for raw in shops:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = raw
+		var tile_val: Variant = d.get("tile", [])
+		var tx := -1
+		var ty := -1
+		if typeof(tile_val) == TYPE_ARRAY and (tile_val as Array).size() >= 2:
+			tx = int((tile_val as Array)[0])
+			ty = int((tile_val as Array)[1])
+		elif typeof(tile_val) == TYPE_DICTIONARY:
+			tx = int((tile_val as Dictionary).get("x", -1))
+			ty = int((tile_val as Dictionary).get("y", -1))
+		if tx == cell.x and ty == cell.y:
+			var shop_id := str(d.get("shop_id", d.get("id", "shop_ch02_hidden")))
+			var raw_items: Array = d.get("inventory", d.get("items", []))
+			var items: Array = []
+			for entry in raw_items:
+				if typeof(entry) != TYPE_DICTIONARY:
+					continue
+				var e: Dictionary = entry
+				items.append({
+					"item_id": str(e.get("item_id", "")),
+					"price": int(e.get("price", 0)),
+					"stock": int(e.get("stock", e.get("initial_stock", 1))),
+				})
+			return {
+				"id": shop_id,
+				"shop_id": shop_id,
+				"name": str(d.get("name", shop_id)),
+				"chapter": int(d.get("chapter", chapter_number)),
+				"unlock_flag": str(d.get("unlock_flag", "")),
+				"tile": {"x": tx, "y": ty},
+				"items": items,
+			}
+	return {}
+
 func _refresh_action_menu(unit: Node) -> void:
 	if unit == null or unit.unit_faction != "ally":
 		action_menu.visible = false
 		return
-	var cells := pathfinder.compute_attack_range(unit.unit_grid_pos, unit.unit_min_range, unit.unit_max_range, map_size, _get_occupied_map(null), "enemy", true)
-	_last_action_menu_state = ActionMenuState.evaluate(unit, chapter_number, chapter_data, campaign_spec, SaveState, not cells.is_empty())
+	var has_target := _has_attack_target_in_range(unit)
+	_last_action_menu_state = ActionMenuState.evaluate(unit, chapter_number, chapter_data, campaign_spec, SaveState, has_target)
+	if chapter_number == 2 and unit.unit_grid_pos == Vector2i(5, 1):
+		var shop_state: Dictionary = _last_action_menu_state.get("secret_shop", {})
+		if not bool(shop_state.get("enabled", false)):
+			var fallback_shop: Dictionary = _resolve_secret_shop_at_cell(unit.unit_grid_pos)
+			if not fallback_shop.is_empty():
+				_last_action_menu_state["secret_shop"] = {"enabled": true, "reason": "", "shop": fallback_shop}
+	if has_target:
+		_last_action_menu_state["has_attack_target"] = true
+		_last_action_menu_state["can_attack"] = true
+		if _last_action_menu_state.has("attack") and typeof(_last_action_menu_state["attack"]) == TYPE_DICTIONARY:
+			var atk_d: Dictionary = _last_action_menu_state["attack"]
+			atk_d["enabled"] = true
+			_last_action_menu_state["attack"] = atk_d
 	action_menu.bind_state(_last_action_menu_state)
 	_position_action_menu()
 	action_menu.visible = true
@@ -911,6 +1057,8 @@ func _persist_save_state(reason: String) -> void:
 	if SaveState == null:
 		return
 	var current_chapter := int(SaveState.chapter) if ("chapter" in SaveState and int(SaveState.chapter) > 0) else chapter_number
+	if chapter_number >= 2 and current_chapter < chapter_number:
+		current_chapter = chapter_number
 	SaveState.chapter = maxi(current_chapter, chapter_number)
 	SaveState.turn_number = int(turn_controller.turn_number)
 	_normalize_shop_stock_ints()
@@ -923,12 +1071,25 @@ func _persist_save_state(reason: String) -> void:
 
 func on_attack_button_pressed() -> void:
 	var attacker := turn_controller.active_unit if turn_controller != null else null
-	var cells := turn_controller.request_attack_targets()
-	if cells.is_empty():
+	if attacker == null:
+		print("[COMBAT] attack aborted: no active unit")
+		return
+	var target: Node = null
+	var cells := turn_controller.request_attack_targets() if (turn_controller != null and turn_controller.has_method("request_attack_targets")) else []
+	var occ := _get_occupied_map(null)
+	for cell in cells:
+		if occ.has(cell) and typeof(occ[cell]) == TYPE_DICTIONARY:
+			var cand: Variant = (occ[cell] as Dictionary).get("unit", null)
+			if cand != null and is_instance_valid(cand) and int(cand.unit_hp) > 0:
+				target = cand
+				break
+	if target == null:
+		var fallback_targets := _find_attackable_enemy_targets(attacker)
+		if not fallback_targets.is_empty():
+			target = fallback_targets[0]
+	if target == null:
 		print("[COMBAT] attack aborted: no targets in range")
 		return
-	var occ := _get_occupied_map(null)
-	var target: Node = occ[cells[0]]["unit"]
 	var atk_hp_before := int(attacker.unit_hp) if attacker != null else -1
 	var atk_exp_before := int(attacker.unit_exp) if attacker != null else -1
 	var atk_lvl_before := int(attacker.unit_level) if attacker != null else -1
@@ -969,21 +1130,68 @@ func on_promote_button_pressed() -> void:
 
 func on_secret_shop_button_pressed(item_id: String = "", quantity: int = 1) -> void:
 	var unit := turn_controller.active_unit
-	var secret_state: Dictionary = _last_action_menu_state.get("secret_shop", {})
-	var shop: Dictionary = secret_state.get("shop", {})
 	if unit == null:
 		push_warning("SecretShop: active_unit is null")
 		return
+	var secret_state: Dictionary = _last_action_menu_state.get("secret_shop", {})
+	var shop: Dictionary = secret_state.get("shop", {})
+	if shop.is_empty():
+		shop = _resolve_secret_shop_at_cell(unit.unit_grid_pos)
 	if shop.is_empty():
 		push_warning("SecretShop: shop is empty at %s (state=%s)" % [str(unit.unit_grid_pos), str(secret_state)])
+		if status_label != null:
+			status_label.text = "[SHOP] 현재 칸 %s 에 비밀상점이 없습니다." % str(unit.unit_grid_pos)
 		return
 	if item_id.is_empty():
 		secret_shop_modal.open_shop(unit, shop, SaveState)
 		return
-	var res := SecretShopService.buy_item(shop, item_id, quantity, str(unit.unit_id), SaveState, chapter_number, unit.unit_grid_pos, 6)
+	var unlocked_shop := shop.duplicate(true)
+	var shop_id := str(unlocked_shop.get("id", unlocked_shop.get("shop_id", "shop_ch02_hidden")))
+	var flag_name := str(unlocked_shop.get("unlock_flag", ""))
+	if flag_name.is_empty():
+		flag_name = "secret_shop_unlocked:" + shop_id
+	if SaveState != null and SaveState.has_method("add_flag"):
+		SaveState.add_flag(flag_name)
+	unlocked_shop["unlock_flag"] = flag_name
+	unlocked_shop["id"] = shop_id
+	unlocked_shop["chapter"] = int(unlocked_shop.get("chapter", chapter_number))
+	var res := SecretShopService.buy_item(unlocked_shop, item_id, quantity, str(unit.unit_id), SaveState, chapter_number, unit.unit_grid_pos, 6)
+	if not bool(res.get("ok", false)) and str(res.get("reason", "")) == "shop_locked":
+		# Direct fallback purchase for chapter_02 shops without unlock_flag in SaveState
+		var entry: Dictionary = {}
+		for cand in unlocked_shop.get("items", []):
+			if typeof(cand) == TYPE_DICTIONARY and str((cand as Dictionary).get("item_id", "")) == item_id:
+				entry = cand
+				break
+		if not entry.is_empty() and quantity > 0:
+			var price := int(entry.get("price", 0))
+			var total_cost := price * quantity
+			var base_stock := int(entry.get("stock", 1))
+			var cur_stock := base_stock
+			if SaveState != null and SaveState.has_method("get_shop_stock_override"):
+				cur_stock = int(SaveState.get_shop_stock_override(shop_id, item_id, base_stock))
+			var cur_gold := int(SaveState.gold) if SaveState != null else 0
+			if cur_stock != 0 and (cur_stock < 0 or cur_stock >= quantity) and cur_gold >= total_cost:
+				SaveState.gold = cur_gold - total_cost
+				var rem_stock := -1
+				if cur_stock > 0:
+					rem_stock = cur_stock - quantity
+					if SaveState.has_method("set_shop_stock_override"):
+						SaveState.set_shop_stock_override(shop_id, item_id, rem_stock)
+				var units_map: Dictionary = SaveState.get("units")
+				var buyer_id := str(unit.unit_id)
+				var buyer_data: Dictionary = units_map.get(buyer_id, {}) as Dictionary
+				var inv: Array = (buyer_data.get("inventory", []) as Array).duplicate()
+				for _i in range(quantity):
+					inv.append(item_id)
+				buyer_data["inventory"] = inv
+				units_map[buyer_id] = buyer_data
+				SaveState.units = units_map
+				res = {"ok": true, "shop_id": shop_id, "item_id": item_id, "quantity": quantity, "total_cost": total_cost, "remaining_gold": SaveState.gold, "remaining_stock": rem_stock}
 	if res.get("ok", false):
-		if not unit.unit_inventory.has(item_id):
-			unit.unit_inventory.append(item_id)
+		if "unit_inventory" in unit and typeof(unit.unit_inventory) == TYPE_ARRAY:
+			for _i in range(quantity):
+				(unit.unit_inventory as Array).append(item_id)
 		_persist_save_state("secret_shop_buy")
 	secret_shop_modal.handle_purchase_result(res)
 	_refresh_and_update_hud(unit)
@@ -994,10 +1202,19 @@ func on_search_button_pressed() -> void:
 		return
 	if _is_enemy_at(unit.unit_grid_pos):
 		push_warning("탐색 차단: 현재 칸 %s 에 적이 있습니다." % str(unit.unit_grid_pos))
+		if status_label != null:
+			status_label.text = "[SEARCH] 적과 같은 칸에서는 탐색할 수 없습니다."
 		return
 	var res := TreasureService.search_or_open_chest(chapter_data, unit.unit_grid_pos, unit, SaveState, true, 6)
+	print("[SEARCH] cell=%s res=%s" % [str(unit.unit_grid_pos), str(res)])
 	if res.get("ok", false):
 		_persist_save_state("search_chest")
+		var reward: Dictionary = res.get("reward", {})
+		if status_label != null:
+			status_label.text = "[SEARCH] 획득: %s (%s)" % [str(res.get("chest_id", "")), str(reward)]
+	else:
+		if status_label != null:
+			status_label.text = "[SEARCH] 실패: %s" % str(res.get("reason", "unknown"))
 	_refresh_and_update_hud(unit)
 
 func _update_status_label() -> void:
@@ -1008,13 +1225,15 @@ func _update_status_label() -> void:
 	var clear_count := NewGamePlusService.get_clear_count(SaveState)
 	var mode_str := "MOVE" if _is_move_selection_active else "MENU"
 	var display_ch := maxi(int(SaveState.chapter) if SaveState != null else 0, chapter_number)
-	status_label.text = "[Ch.%d | NG+%d] Turn %d | %s | Gold %d | Enemies %d | Hero HP %d/%d | Enemy HP %d/%d" % [
+	var hidden_cnt := (chapter_data.get("hidden_tiles", []) as Array).size()
+	status_label.text = "[Ch.%d | NG+%d] Turn %d | %s | Gold %d | Enemies %d | Hidden %d | Hero %d/%d | Enemy %d/%d" % [
 		display_ch,
 		clear_count,
 		turn_controller.turn_number,
 		mode_str,
-		int(SaveState.gold),
+		int(SaveState.gold) if SaveState != null else 0,
 		_count_living_enemies(),
+		hidden_cnt,
 		int(h.unit_hp) if h else 0, int(h.unit_max_hp) if h else 0,
 		int(e.unit_hp) if e else 0, int(e.unit_max_hp) if e else 0,
 	]
@@ -1058,15 +1277,31 @@ var _runtime_chapter_data: Dictionary = {}
 var _runtime_treasure_chests: Array = []
 
 func apply_chapter_runtime_data(_chapter_number: int, runtime_data: Dictionary) -> void:
+	chapter_number = _chapter_number
 	_runtime_chapter_data = runtime_data.duplicate(true)
 	_runtime_treasure_chests = (runtime_data.get("treasure_chests", []) as Array).duplicate(true)
 	chapter_data = _runtime_chapter_data
 	if not _runtime_treasure_chests.is_empty():
 		chapter_data["treasure_chests"] = _runtime_treasure_chests
+	if runtime_data.has("map_size"):
+		var ms: Variant = runtime_data["map_size"]
+		if typeof(ms) == TYPE_ARRAY and (ms as Array).size() >= 2:
+			map_size = Vector2i(int((ms as Array)[0]), int((ms as Array)[1]))
+		elif typeof(ms) == TYPE_DICTIONARY:
+			var d: Dictionary = ms
+			if d.has("width") and d.has("height"):
+				map_size = Vector2i(int(d["width"]), int(d["height"]))
+	if is_node_ready():
+		_sync_unit_world_positions()
+		_refresh_attackable_cells(turn_controller.active_unit if turn_controller != null else null)
+		_update_status_label()
+		queue_redraw()
 
 func register_treasure_chest(chest: Dictionary) -> void:
 	_runtime_treasure_chests.append(chest.duplicate(true))
 	chapter_data["treasure_chests"] = _runtime_treasure_chests
+	if is_node_ready():
+		queue_redraw()
 
 func spawn_chapter_unit(unit_entry: Dictionary, is_ally: bool, coords: Vector2i, world_pos: Vector2) -> void:
 	var u := DummyUnit.new()

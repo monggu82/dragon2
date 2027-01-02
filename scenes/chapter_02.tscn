@@ -19,10 +19,10 @@ warn_on_missing_nodes = false
 layer = 100
 
 [node name="Panel" type="PanelContainer" parent="HUD"]
-offset_left = 200.0
-offset_top = 120.0
-offset_right = 760.0
-offset_bottom = 360.0
+offset_left = 180.0
+offset_top = 96.0
+offset_right = 860.0
+offset_bottom = 440.0
 
 [node name="VBox" type="VBoxContainer" parent="HUD/Panel"]
 layout_mode = 2
@@ -34,8 +34,9 @@ text = "CHAPTER 2"
 
 [node name="InfoLabel" type="Label" parent="HUD/Panel/VBox"]
 layout_mode = 2
+custom_minimum_size = Vector2(520, 0)
 autowrap_mode = 3
-text = "2장 전투 씬이 로드되었습니다."
+text = "2장 전투 데이터를 불러오는 중..."
 
 [node name="EndingButton" type="Button" parent="HUD/Panel/VBox"]
 layout_mode = 2

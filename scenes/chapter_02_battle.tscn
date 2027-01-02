@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/battle_scene.tscn" id="1_battle"]
+
+[node name="Chapter02Battle" instance=ExtResource("1_battle")]
+chapter_number = 2
+chapter_data_path = "res://data/chapter_02.json"

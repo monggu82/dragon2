@@ -1,0 +1,57 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/ending_scene.gd" id="1"]
+
+[node name="GameOverScene" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+title_scene_path = "res://scenes/title_scene.tscn"
+first_chapter_scene_path = "res://scenes/battle_scene.tscn"
+fallback_battle_scene_path = "res://scenes/battle_scene.tscn"
+
+[node name="Panel" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 200.0
+offset_top = 80.0
+offset_right = 760.0
+offset_bottom = 460.0
+
+[node name="VBox" type="VBoxContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TitleLabel" type="Label" parent="Panel/VBox"]
+layout_mode = 2
+text = "패배"
+
+[node name="SubtitleLabel" type="Label" parent="Panel/VBox"]
+layout_mode = 2
+text = ""
+
+[node name="RelicList" type="ItemList" parent="Panel/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 96)
+
+[node name="EpilogueLabel" type="RichTextLabel" parent="Panel/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(520, 72)
+fit_content = true
+
+[node name="FlagSummaryLabel" type="Label" parent="Panel/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(520, 0)
+autowrap_mode = 3
+text = ""
+
+[node name="NewGamePlusButton" type="Button" parent="Panel/VBox"]
+layout_mode = 2
+text = "1장 재도전"
+
+[node name="ReturnButton" type="Button" parent="Panel/VBox"]
+layout_mode = 2
+text = "타이틀로"

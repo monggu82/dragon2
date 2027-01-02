@@ -9,6 +9,32 @@ static func find_chest_at(chapter_data: Dictionary, cell: Vector2i) -> Dictionar
 			continue
 		if int(entry.get("x", -1)) == cell.x and int(entry.get("y", -1)) == cell.y:
 			return entry
+	var hidden_list: Array = chapter_data.get("hidden_tiles", [])
+	for i in range(hidden_list.size()):
+		var entry: Variant = hidden_list[i]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = entry
+		var tile_val: Variant = d.get("tile", [])
+		if typeof(tile_val) == TYPE_ARRAY and (tile_val as Array).size() >= 2:
+			var arr: Array = tile_val
+			if int(arr[0]) == cell.x and int(arr[1]) == cell.y:
+				var h_type := str(d.get("type", "treasure"))
+				var reward := {}
+				if h_type == "relic":
+					reward = {"type": "relic", "relic_id": str(d.get("relic_id", ""))}
+				elif h_type == "gold":
+					reward = {"type": "gold", "amount": int(d.get("amount", 0))}
+				else:
+					reward = {"type": "item", "item_id": str(d.get("item_id", "")), "quantity": int(d.get("quantity", 1))}
+				return {
+					"chest_id": str(d.get("id", "hidden_%d_%d" % [cell.x, cell.y])),
+					"x": cell.x,
+					"y": cell.y,
+					"hidden": true,
+					"requires_search": true,
+					"reward": reward,
+				}
 	return {}
 
 static func is_chest_opened(save_state: Node, chest_id: String) -> bool:
@@ -40,7 +66,11 @@ static func search_or_open_chest(chapter_data: Dictionary, cell: Vector2i, opene
 	if reward_type == "item":
 		item_id = str(reward.get("item_id", ""))
 		quantity = maxi(1, int(reward.get("quantity", 1)))
-		var current_inv: Array = (opener_unit.inventory as Array) if "inventory" in opener_unit else []
+		var current_inv: Array = []
+		if "unit_inventory" in opener_unit and typeof(opener_unit.unit_inventory) == TYPE_ARRAY:
+			current_inv = opener_unit.unit_inventory as Array
+		elif "inventory" in opener_unit and typeof(opener_unit.inventory) == TYPE_ARRAY:
+			current_inv = opener_unit.inventory as Array
 		if current_inv.size() + quantity > max_inventory:
 			return {"ok": false, "reason": "inventory_full", "chest_id": chest_id}
 		next_inv = current_inv.duplicate()
@@ -53,7 +83,10 @@ static func search_or_open_chest(chapter_data: Dictionary, cell: Vector2i, opene
 			save_state.gold = int(save_state.gold) + amount
 			granted["amount"] = amount
 		"item":
-			opener_unit.inventory = next_inv
+			if "unit_inventory" in opener_unit:
+				opener_unit.unit_inventory = next_inv
+			elif "inventory" in opener_unit:
+				opener_unit.inventory = next_inv
 			ProgressionSystem.sync_unit_to_save(opener_unit, save_state)
 			granted["item_id"] = item_id
 			granted["quantity"] = quantity

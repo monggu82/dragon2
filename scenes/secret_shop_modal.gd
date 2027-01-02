@@ -11,7 +11,7 @@ signal closed
 @onready var buyer_label: Label = $Panel/VBox/Header/BuyerLabel
 @onready var item_list: VBoxContainer = $Panel/VBox/Scroll/ItemList
 @onready var toast_label: Label = $Panel/VBox/ToastLabel
-@onready var close_button: Button = $Panel/VBox/CloseButton
+@onready var close_button: Button = $Panel/VBox/Footer/CloseButton
 
 var _shop: Dictionary = {}
 var _buyer_unit: Node = null
@@ -20,10 +20,15 @@ var _row_controls: Dictionary = {}
 
 func _ready() -> void:
 	visible = false
+	if close_button == null:
+		var found := find_child("CloseButton", true, false)
+		if found is Button:
+			close_button = found as Button
 	if close_button and not close_button.pressed.is_connected(_on_close_pressed):
 		close_button.pressed.connect(_on_close_pressed)
 
 func open_shop(buyer_unit: Node, shop: Dictionary, save_state: Node) -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_buyer_unit = buyer_unit
 	_shop = shop.duplicate(true)
 	_save_state = save_state

@@ -260,9 +260,7 @@ func _parse_tile_coords(raw_coords: Variant) -> Vector2i:
 func _has_chapter_hooks(node: Node) -> bool:
 	if node == null:
 		return false
-	return node.has_method("apply_chapter_runtime_data") \
-		or node.has_method("spawn_chapter_unit") \
-		or node.has_method("register_treasure_chest")
+	return node.has_method("apply_chapter_runtime_data") 		or node.has_method("spawn_chapter_unit") 		or node.has_method("register_treasure_chest")
 
 func _resolve_battle_scene() -> Node:
 	var node := get_node_or_null(battle_scene_path)

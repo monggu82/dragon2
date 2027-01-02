@@ -21,7 +21,7 @@ static func evaluate(
 
 	var cell: Vector2i = unit_node.unit_grid_pos
 	out["promote"] = _eval_promote(unit_node, campaign_spec)
-	out["secret_shop"] = _eval_secret_shop(cell, chapter_number, campaign_spec, save_state)
+	out["secret_shop"] = _eval_secret_shop(cell, chapter_number, campaign_spec, save_state, chapter_data)
 	out["search"] = _eval_search(cell, chapter_data, save_state)
 	return out
 
@@ -53,7 +53,7 @@ static func _eval_promote(unit_node: Node, campaign_spec: Dictionary) -> Diction
 	var primary_reason := str(fallback_reasons[0]) if not fallback_reasons.is_empty() else "no_rule"
 	return {"enabled": false, "reason": primary_reason, "reasons": fallback_reasons, "rule": matched_rule}
 
-static func _eval_secret_shop(cell: Vector2i, chapter_number: int, campaign_spec: Dictionary, save_state: Node) -> Dictionary:
+static func _eval_secret_shop(cell: Vector2i, chapter_number: int, campaign_spec: Dictionary, save_state: Node, chapter_data: Dictionary = {}) -> Dictionary:
 	var shops: Array = campaign_spec.get("secret_shops", [])
 	for entry in shops:
 		if typeof(entry) != TYPE_DICTIONARY:
@@ -68,6 +68,43 @@ static func _eval_secret_shop(cell: Vector2i, chapter_number: int, campaign_spec
 			return {"enabled": true, "reason": "", "shop": shop}
 		var unlock_flag := str(shop.get("unlock_flag", ""))
 		return {"enabled": false, "reason": "missing_unlock_flag" if not unlock_flag.is_empty() else "shop_locked", "shop": shop}
+	var ch_shops: Array = chapter_data.get("secret_shops", [])
+	for raw in ch_shops:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = raw
+		var tile_val: Variant = d.get("tile", [])
+		var tx := -1
+		var ty := -1
+		if typeof(tile_val) == TYPE_ARRAY and (tile_val as Array).size() >= 2:
+			tx = int((tile_val as Array)[0])
+			ty = int((tile_val as Array)[1])
+		elif typeof(tile_val) == TYPE_DICTIONARY:
+			tx = int((tile_val as Dictionary).get("x", -1))
+			ty = int((tile_val as Dictionary).get("y", -1))
+		if tx == cell.x and ty == cell.y:
+			var shop_id := str(d.get("shop_id", d.get("id", "shop_ch02_hidden")))
+			var raw_items: Array = d.get("inventory", d.get("items", []))
+			var items: Array = []
+			for entry in raw_items:
+				if typeof(entry) != TYPE_DICTIONARY:
+					continue
+				var e: Dictionary = entry
+				items.append({
+					"item_id": str(e.get("item_id", "")),
+					"price": int(e.get("price", 0)),
+					"stock": int(e.get("stock", e.get("initial_stock", 1))),
+				})
+			var normalized := {
+				"id": shop_id,
+				"shop_id": shop_id,
+				"name": str(d.get("name", shop_id)),
+				"chapter": int(d.get("chapter", chapter_number)),
+				"unlock_flag": str(d.get("unlock_flag", "")),
+				"tile": {"x": tx, "y": ty},
+				"items": items,
+			}
+			return {"enabled": true, "reason": "", "shop": normalized}
 	return {"enabled": false, "reason": "no_shop_at_tile", "shop": {}}
 
 static func _eval_search(cell: Vector2i, chapter_data: Dictionary, save_state: Node) -> Dictionary:
