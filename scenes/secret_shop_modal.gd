@@ -42,8 +42,8 @@ func refresh_ui() -> void:
 	var unit_name := ""
 	if _buyer_unit != null:
 		unit_name = str(_buyer_unit.unit_id)
-		if "inventory" in _buyer_unit and typeof(_buyer_unit.inventory) == TYPE_ARRAY:
-			inv_size = (_buyer_unit.inventory as Array).size()
+		if "unit_inventory" in _buyer_unit and typeof(_buyer_unit.unit_inventory) == TYPE_ARRAY:
+			inv_size = (_buyer_unit.unit_inventory as Array).size()
 	buyer_label.text = "대상: %s (%d/%d)" % [unit_name, inv_size, max_inventory]
 	var shop_id := str(_shop.get("id", ""))
 	for item_id in _row_controls.keys():

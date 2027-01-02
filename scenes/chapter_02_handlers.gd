@@ -1,11 +1,19 @@
 extends Node
 
+const DEFAULT_TILE_SIZE := Vector2(64, 64)
+const DEFAULT_CHAPTER_NUMBER := 2
+const DEFAULT_SHOP_TILE := {"x": 5, "y": 1}
+const HOOK_METHODS := [
+	"apply_chapter_runtime_data",
+	"spawn_chapter_unit",
+	"register_treasure_chest",
+]
 @export var bootstrap_path: NodePath = NodePath("..")
 @export var battle_scene_path: NodePath = NodePath("..")
 @export var unit_spawner_path: NodePath = NodePath("../UnitSpawner")
 @export var hidden_tile_system_path: NodePath = NodePath("../HiddenTileSystem")
 @export var secret_shop_ui_path: NodePath = NodePath("../UI/SecretShopModal")
-@export var tile_size: Vector2 = Vector2(64, 64)
+@export var tile_size: Vector2 = DEFAULT_TILE_SIZE
 @export var warn_on_missing_nodes: bool = true
 
 var registered_hidden_tiles: Array[Dictionary] = []
@@ -33,7 +41,7 @@ func connect_to_bootstrap(bootstrap: Node) -> void:
 	_connected = true
 
 func _on_chapter_initialized(chapter_number: int, chapter_data: Dictionary) -> void:
-	var battle_scene := get_node_or_null(battle_scene_path)
+	var battle_scene := _resolve_battle_scene()
 	if battle_scene == null:
 		return
 
@@ -57,7 +65,7 @@ func _on_unit_spawn_requested(unit_entry: Dictionary, is_ally: bool) -> void:
 	}
 	spawned_units.append(record)
 
-	var battle_scene := get_node_or_null(battle_scene_path)
+	var battle_scene := _resolve_battle_scene()
 	if battle_scene != null and battle_scene.has_method("spawn_chapter_unit"):
 		battle_scene.spawn_chapter_unit(unit_entry, is_ally, coords, world_pos)
 		dispatch_log.append("battle_scene.spawn_chapter_unit:" + record["unit_id"])
@@ -115,7 +123,7 @@ func _on_hidden_tile_registered(tile_entry: Dictionary) -> void:
 			dispatch_log.append("tile_system.set_hidden_tiles")
 			return
 
-	var battle_scene := get_node_or_null(battle_scene_path)
+	var battle_scene := _resolve_battle_scene()
 	if battle_scene != null and battle_scene.has_method("register_treasure_chest"):
 		battle_scene.register_treasure_chest(chest)
 		dispatch_log.append("battle_scene.register_treasure_chest:" + str(chest.get("chest_id", "")))
@@ -129,7 +137,7 @@ func _on_secret_shop_initialized(shop_id: String, stock: Dictionary) -> void:
 	var adapted_shop := _adapt_shop_schema(shop_id, stock)
 	adapted_secret_shops.append(adapted_shop)
 
-	var shop_ui := get_node_or_null(secret_shop_ui_path)
+	var shop_ui := _resolve_secret_shop_ui()
 	if shop_ui == null:
 		_warn_missing("SecretShopModal", secret_shop_ui_path)
 		return
@@ -191,8 +199,8 @@ func _adapt_shop_schema(shop_id: String, stock: Dictionary) -> Dictionary:
 		})
 
 	var bootstrap := get_node_or_null(bootstrap_path)
-	var chapter_num := 2
-	var tile_dict := {"x": 5, "y": 1}
+	var chapter_num := DEFAULT_CHAPTER_NUMBER
+	var tile_dict := DEFAULT_SHOP_TILE.duplicate()
 	if bootstrap != null and "chapter_data" in bootstrap and typeof(bootstrap.chapter_data) == TYPE_DICTIONARY:
 		chapter_num = int(bootstrap.chapter_data.get("chapter_id", 2))
 		for raw_shop in bootstrap.chapter_data.get("secret_shops", []):
@@ -218,9 +226,29 @@ func _adapt_shop_schema(shop_id: String, stock: Dictionary) -> Dictionary:
 		"items": items,
 	}
 
+var _warned_missing_keys: Dictionary = {}
+var _logged_resolution: bool = false
+
+func _log_resolution_once() -> void:
+	if _logged_resolution:
+		return
+	_logged_resolution = true
+	var bs := _resolve_battle_scene()
+	var ui := _resolve_secret_shop_ui()
+	var bs_name := str(bs.get_path()) if bs != null else "<null>"
+	var bs_hooks := _has_chapter_hooks(bs)
+	var ui_name := str(ui.get_path()) if ui != null else "<null>"
+	print("Chapter02Handlers resolved | battle_scene=%s (hooks=%s) | secret_shop_ui=%s" % [bs_name, str(bs_hooks), ui_name])
+
 func _warn_missing(label: String, path: NodePath) -> void:
-	if warn_on_missing_nodes:
-		push_warning("Chapter02Handlers: missing %s (%s)" % [label, str(path)])
+	if not warn_on_missing_nodes:
+		return
+	_log_resolution_once()
+	var key := "%s|%s" % [label, str(path)]
+	if _warned_missing_keys.has(key):
+		return
+	_warned_missing_keys[key] = true
+	push_warning("Chapter02Handlers: missing %s (%s)" % [label, str(path)])
 
 func _parse_tile_coords(raw_coords: Variant) -> Vector2i:
 	if typeof(raw_coords) == TYPE_ARRAY and raw_coords.size() >= 2:
@@ -228,3 +256,52 @@ func _parse_tile_coords(raw_coords: Variant) -> Vector2i:
 	if typeof(raw_coords) == TYPE_VECTOR2I:
 		return raw_coords
 	return Vector2i.ZERO
+
+func _has_chapter_hooks(node: Node) -> bool:
+	if node == null:
+		return false
+	return node.has_method("apply_chapter_runtime_data") \
+		or node.has_method("spawn_chapter_unit") \
+		or node.has_method("register_treasure_chest")
+
+func _resolve_battle_scene() -> Node:
+	var node := get_node_or_null(battle_scene_path)
+	if _has_chapter_hooks(node):
+		return node
+	var parent := get_parent()
+	if parent != null:
+		if _has_chapter_hooks(parent):
+			return parent
+		var battle := parent.get_node_or_null("BattleScene")
+		if _has_chapter_hooks(battle):
+			return battle
+	var root_node := get_tree().root if is_inside_tree() and get_tree() != null else null
+	if root_node != null:
+		var found := root_node.find_child("BattleScene", true, false)
+		if _has_chapter_hooks(found):
+			return found
+	return null
+
+func _resolve_secret_shop_ui() -> Node:
+	var node := get_node_or_null(secret_shop_ui_path)
+	if node != null:
+		return node
+	var candidates: Array[String] = [
+		"../UI/SecretShopModal",
+		"UI/SecretShopModal",
+		"SecretShopModal",
+		"../../UI/SecretShopModal",
+	]
+	for p in candidates:
+		var found := get_node_or_null(NodePath(p))
+		if found != null:
+			return found
+	var battle := _resolve_battle_scene()
+	if battle != null:
+		var modal := battle.get_node_or_null("UI/SecretShopModal")
+		if modal != null:
+			return modal
+		var modal_any := battle.find_child("SecretShopModal", true, false)
+		if modal_any != null:
+			return modal_any
+	return null

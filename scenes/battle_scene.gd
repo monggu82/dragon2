@@ -1,10 +1,16 @@
 extends Node2D
 
-@export var chapter_number: int = 1
-@export var campaign_spec_path: String = "res://data/campaign_spec.json"
-@export var chapter_data_path: String = "res://data/chapter_01.json"
-@export var fallback_tile_size: Vector2 = Vector2(64, 64)
-@export var save_slot_index: int = 1
+const DEFAULT_CHAPTER_NUMBER := 1
+const DEFAULT_CAMPAIGN_SPEC_PATH := "res://data/campaign_spec.json"
+const DEFAULT_CHAPTER_DATA_PATH := "res://data/chapter_01.json"
+const DEFAULT_TILE_SIZE := Vector2(64, 64)
+const DEFAULT_SAVE_SLOT := 1
+const DEFAULT_INITIAL_GOLD := 600
+@export var chapter_number: int = DEFAULT_CHAPTER_NUMBER
+@export var campaign_spec_path: String = DEFAULT_CAMPAIGN_SPEC_PATH
+@export var chapter_data_path: String = DEFAULT_CHAPTER_DATA_PATH
+@export var fallback_tile_size: Vector2 = DEFAULT_TILE_SIZE
+@export var save_slot_index: int = DEFAULT_SAVE_SLOT
 
 @onready var terrain_layer: TileMapLayer = $TerrainLayer
 @onready var pathfinder: GridPathfinder = $GridPathfinder
@@ -23,25 +29,41 @@ var _movable_cells: Array[Vector2i] = []
 var _is_move_selection_active: bool = false
 var _selected_cell: Vector2i = Vector2i(-1, -1)
 var _has_tile_set: bool = false
-var _tile_size: Vector2 = Vector2(64, 64)
+var _tile_size: Vector2 = DEFAULT_TILE_SIZE
 
 class DummyUnit extends Node2D:
-	var unit_id: String = ""
-	var faction: String = "ally"
-	var class_id: String = "vanguard"
-	var tier: int = 0
-	var level: int = 1
-	var exp: int = 0
-	var hp: int = 20
-	var max_hp: int = 20
-	var atk: int = 8
-	var def: int = 2
-	var spd: int = 5
-	var mov: int = 4
-	var min_range: int = 1
-	var max_range: int = 1
-	var grid_pos: Vector2i = Vector2i.ZERO
-	var inventory: Array = []
+	const DEFAULT_UNIT_ID: String = ""
+	const DEFAULT_UNIT_FACTION: String = "ally"
+	const DEFAULT_UNIT_CLASS_ID: String = "vanguard"
+	const DEFAULT_UNIT_TIER: int = 0
+	const DEFAULT_UNIT_LEVEL: int = 1
+	const DEFAULT_UNIT_EXP: int = 0
+	const DEFAULT_UNIT_HP: int = 20
+	const DEFAULT_UNIT_MAX_HP: int = 20
+	const DEFAULT_UNIT_ATK: int = 8
+	const DEFAULT_UNIT_DEF: int = 2
+	const DEFAULT_UNIT_SPD: int = 5
+	const DEFAULT_UNIT_MOV: int = 4
+	const DEFAULT_UNIT_MIN_RANGE: int = 1
+	const DEFAULT_UNIT_MAX_RANGE: int = 1
+	const DEFAULT_UNIT_GRID_POS: Vector2i = Vector2i.ZERO
+
+	var unit_id: String = DEFAULT_UNIT_ID
+	var unit_faction: String = DEFAULT_UNIT_FACTION
+	var unit_class_id: String = DEFAULT_UNIT_CLASS_ID
+	var unit_tier: int = DEFAULT_UNIT_TIER
+	var unit_level: int = DEFAULT_UNIT_LEVEL
+	var unit_exp: int = DEFAULT_UNIT_EXP
+	var unit_hp: int = DEFAULT_UNIT_HP
+	var unit_max_hp: int = DEFAULT_UNIT_MAX_HP
+	var unit_atk: int = DEFAULT_UNIT_ATK
+	var unit_def: int = DEFAULT_UNIT_DEF
+	var unit_spd: int = DEFAULT_UNIT_SPD
+	var unit_mov: int = DEFAULT_UNIT_MOV
+	var unit_min_range: int = DEFAULT_UNIT_MIN_RANGE
+	var unit_max_range: int = DEFAULT_UNIT_MAX_RANGE
+	var unit_grid_pos: Vector2i = DEFAULT_UNIT_GRID_POS
+	var unit_inventory: Array = []
 
 func _ready() -> void:
 	_cache_tile_metrics()
@@ -53,7 +75,7 @@ func _ready() -> void:
 	if SaveState != null:
 		var is_ng_plus: bool = "active_flags" in SaveState and SaveState.active_flags.has("game_cleared")
 		if not is_ng_plus and int(SaveState.gold) <= 0:
-			SaveState.gold = 600
+			SaveState.gold = DEFAULT_INITIAL_GOLD
 
 	for u in allies:
 		if u == null:
@@ -92,27 +114,27 @@ func _apply_saved_unit_state(unit: Node) -> void:
 	var saved: Dictionary = saved_val
 
 	if saved.has("class_id"):
-		unit.class_id = str(saved["class_id"])
+		unit.unit_class_id = str(saved["class_id"])
 	if saved.has("tier"):
-		unit.tier = int(saved["tier"])
+		unit.unit_tier = int(saved["tier"])
 	if saved.has("level"):
-		unit.level = int(saved["level"])
+		unit.unit_level = int(saved["level"])
 	if saved.has("exp"):
-		unit.exp = int(saved["exp"])
+		unit.unit_exp = int(saved["exp"])
 	if saved.has("max_hp"):
-		unit.max_hp = int(saved["max_hp"])
+		unit.unit_max_hp = int(saved["max_hp"])
 	if saved.has("hp"):
-		unit.hp = mini(int(saved["hp"]), int(unit.max_hp))
+		unit.unit_hp = mini(int(saved["hp"]), int(unit.unit_max_hp))
 	if saved.has("atk"):
-		unit.atk = int(saved["atk"])
+		unit.unit_atk = int(saved["atk"])
 	if saved.has("def"):
-		unit.def = int(saved["def"])
+		unit.unit_def = int(saved["def"])
 	if saved.has("spd"):
-		unit.spd = int(saved["spd"])
+		unit.unit_spd = int(saved["spd"])
 	if saved.has("mov"):
-		unit.mov = int(saved["mov"])
+		unit.unit_mov = int(saved["mov"])
 	if saved.has("inventory") and typeof(saved["inventory"]) == TYPE_ARRAY:
-		unit.inventory = (saved["inventory"] as Array).duplicate()
+		unit.unit_inventory = (saved["inventory"] as Array).duplicate()
 
 func _normalize_shop_stock_ints() -> void:
 	if SaveState == null or not ("secret_shop_stock" in SaveState):
@@ -159,24 +181,24 @@ func _load_json(path: String) -> Dictionary:
 func _spawn_minimal_units() -> void:
 	var hero := DummyUnit.new()
 	hero.unit_id = "unit_vanguard_01"
-	hero.faction = "ally"
-	hero.grid_pos = Vector2i(2, 2)
-	hero.hp = 24
-	hero.max_hp = 24
-	hero.atk = 10
-	hero.def = 3
-	hero.inventory = ["iron_sword"]
+	hero.unit_faction = "ally"
+	hero.unit_grid_pos = Vector2i(2, 2)
+	hero.unit_hp = 24
+	hero.unit_max_hp = 24
+	hero.unit_atk = 10
+	hero.unit_def = 3
+	hero.unit_inventory = ["iron_sword"]
 	add_child(hero)
 	allies.append(hero)
 
 	var foe := DummyUnit.new()
 	foe.unit_id = "enemy_raider_01"
-	foe.faction = "enemy"
-	foe.grid_pos = Vector2i(3, 2)
-	foe.hp = 12
-	foe.max_hp = 12
-	foe.atk = 6
-	foe.def = 2
+	foe.unit_faction = "enemy"
+	foe.unit_grid_pos = Vector2i(3, 2)
+	foe.unit_hp = 12
+	foe.unit_max_hp = 12
+	foe.unit_atk = 6
+	foe.unit_def = 2
 	add_child(foe)
 	enemies.append(foe)
 
@@ -199,10 +221,10 @@ func _screen_to_map_cell(screen_pos: Vector2) -> Vector2i:
 func _sync_unit_world_positions() -> void:
 	for u in allies:
 		if u != null and u is Node2D:
-			(u as Node2D).position = _cell_to_local_pos(u.grid_pos)
+			(u as Node2D).position = _cell_to_local_pos(u.unit_grid_pos)
 	for u in enemies:
 		if u != null and u is Node2D:
-			(u as Node2D).position = _cell_to_local_pos(u.grid_pos)
+			(u as Node2D).position = _cell_to_local_pos(u.unit_grid_pos)
 
 func _connect_signals() -> void:
 	turn_controller.phase_changed.connect(_on_phase_changed)
@@ -241,7 +263,7 @@ func _on_phase_changed(next_phase: TurnController.Phase) -> void:
 
 func begin_move_selection() -> void:
 	var unit := turn_controller.active_unit
-	if unit == null or unit.faction != "ally" or unit.hp <= 0:
+	if unit == null or unit.unit_faction != "ally" or unit.unit_hp <= 0:
 		return
 	_movable_cells = _compute_movable_cells(unit)
 	_is_move_selection_active = true
@@ -252,7 +274,7 @@ func _compute_movable_cells(unit: Node) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	var occ := _get_occupied_map(unit)
 	if pathfinder != null and pathfinder.has_method("compute_move_range"):
-		var raw = pathfinder.compute_move_range(unit.grid_pos, int(unit.mov), map_size, occ)
+		var raw = pathfinder.compute_move_range(unit.unit_grid_pos, int(unit.unit_mov), map_size, occ)
 		if typeof(raw) == TYPE_ARRAY:
 			for c in raw:
 				if typeof(c) == TYPE_VECTOR2I:
@@ -262,18 +284,18 @@ func _compute_movable_cells(unit: Node) -> Array[Vector2i]:
 		for k in occ.keys():
 			blocked[k] = true
 		for e in enemies:
-			if e != null and e.hp > 0:
-				blocked[e.grid_pos] = true
+			if e != null and e.unit_hp > 0:
+				blocked[e.unit_grid_pos] = true
 
-		var mov := int(unit.mov)
-		var origin: Vector2i = unit.grid_pos
+		var mov := int(unit.unit_mov)
+		var origin: Vector2i = unit.unit_grid_pos
 		for y in range(map_size.y):
 			for x in range(map_size.x):
 				var cell := Vector2i(x, y)
 				if absi(cell.x - origin.x) + absi(cell.y - origin.y) <= mov and not blocked.has(cell):
 					cells.append(cell)
-	if not cells.has(unit.grid_pos):
-		cells.append(unit.grid_pos)
+	if not cells.has(unit.unit_grid_pos):
+		cells.append(unit.unit_grid_pos)
 	return cells
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -304,10 +326,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _handle_tile_click(cell: Vector2i) -> bool:
 	var unit := turn_controller.active_unit
-	if unit == null or unit.faction != "ally":
+	if unit == null or unit.unit_faction != "ally":
 		return false
 	if not _is_move_selection_active:
-		if cell == unit.grid_pos:
+		if cell == unit.unit_grid_pos:
 			begin_move_selection()
 			return true
 		return false
@@ -349,10 +371,10 @@ func _draw() -> void:
 		draw_rect(rect, Color(1.0, 0.9, 0.2, 0.75), false, 2.0)
 
 func _refresh_action_menu(unit: Node) -> void:
-	if unit == null or unit.faction != "ally":
+	if unit == null or unit.unit_faction != "ally":
 		action_menu.visible = false
 		return
-	var cells := pathfinder.compute_attack_range(unit.grid_pos, unit.min_range, unit.max_range, map_size, _get_occupied_map(null), "enemy", true)
+	var cells := pathfinder.compute_attack_range(unit.unit_grid_pos, unit.unit_min_range, unit.unit_max_range, map_size, _get_occupied_map(null), "enemy", true)
 	_last_action_menu_state = ActionMenuState.evaluate(unit, chapter_number, chapter_data, campaign_spec, SaveState, not cells.is_empty())
 	action_menu.bind_state(_last_action_menu_state)
 	action_menu.visible = true
@@ -363,19 +385,19 @@ func _refresh_and_update_hud(unit: Node) -> void:
 
 func _is_enemy_at(cell: Vector2i) -> bool:
 	for e in enemies:
-		if e != null and e.hp > 0 and e.grid_pos == cell:
+		if e != null and e.unit_hp > 0 and e.unit_grid_pos == cell:
 			return true
 	return false
 
 func _count_living_enemies() -> int:
 	var count := 0
 	for e in enemies:
-		if e != null and e.hp > 0:
+		if e != null and e.unit_hp > 0:
 			count += 1
 	return count
 
 func move_unit_to_cell(unit: Node, target_cell: Vector2i) -> bool:
-	if unit == null or unit.hp <= 0:
+	if unit == null or unit.unit_hp <= 0:
 		return false
 	if target_cell.x < 0 or target_cell.x >= map_size.x or target_cell.y < 0 or target_cell.y >= map_size.y:
 		return false
@@ -386,7 +408,7 @@ func move_unit_to_cell(unit: Node, target_cell: Vector2i) -> bool:
 	if occ.has(target_cell):
 		push_warning("이동 차단: 대상 칸 %s 이 점유되어 있습니다." % str(target_cell))
 		return false
-	unit.grid_pos = target_cell
+	unit.unit_grid_pos = target_cell
 	if unit is Node2D:
 		(unit as Node2D).position = _cell_to_local_pos(target_cell)
 	_update_status_label()
@@ -420,9 +442,9 @@ func on_promote_button_pressed() -> void:
 	var res := PromotionService.apply_promotion(unit, rule, SaveState, true, 6)
 	if res.get("ok", false) and unit != null:
 		if rule.has("to_class"):
-			unit.class_id = str(rule["to_class"])
+			unit.unit_class_id = str(rule["to_class"])
 		if rule.has("to_tier"):
-			unit.tier = int(rule["to_tier"])
+			unit.unit_tier = int(rule["to_tier"])
 		_persist_save_state("promote")
 	_refresh_and_update_hud(unit)
 
@@ -434,15 +456,15 @@ func on_secret_shop_button_pressed(item_id: String = "", quantity: int = 1) -> v
 		push_warning("SecretShop: active_unit is null")
 		return
 	if shop.is_empty():
-		push_warning("SecretShop: shop is empty at %s (state=%s)" % [str(unit.grid_pos), str(secret_state)])
+		push_warning("SecretShop: shop is empty at %s (state=%s)" % [str(unit.unit_grid_pos), str(secret_state)])
 		return
 	if item_id.is_empty():
 		secret_shop_modal.open_shop(unit, shop, SaveState)
 		return
-	var res := SecretShopService.buy_item(shop, item_id, quantity, str(unit.unit_id), SaveState, chapter_number, unit.grid_pos, 6)
+	var res := SecretShopService.buy_item(shop, item_id, quantity, str(unit.unit_id), SaveState, chapter_number, unit.unit_grid_pos, 6)
 	if res.get("ok", false):
-		if not unit.inventory.has(item_id):
-			unit.inventory.append(item_id)
+		if not unit.unit_inventory.has(item_id):
+			unit.unit_inventory.append(item_id)
 		_persist_save_state("secret_shop_buy")
 	secret_shop_modal.handle_purchase_result(res)
 	_refresh_and_update_hud(unit)
@@ -451,10 +473,10 @@ func on_search_button_pressed() -> void:
 	var unit := turn_controller.active_unit
 	if unit == null:
 		return
-	if _is_enemy_at(unit.grid_pos):
-		push_warning("탐색 차단: 현재 칸 %s 에 적이 있습니다." % str(unit.grid_pos))
+	if _is_enemy_at(unit.unit_grid_pos):
+		push_warning("탐색 차단: 현재 칸 %s 에 적이 있습니다." % str(unit.unit_grid_pos))
 		return
-	var res := TreasureService.search_or_open_chest(chapter_data, unit.grid_pos, unit, SaveState, true, 6)
+	var res := TreasureService.search_or_open_chest(chapter_data, unit.unit_grid_pos, unit, SaveState, true, 6)
 	if res.get("ok", false):
 		_persist_save_state("search_chest")
 	_refresh_and_update_hud(unit)
@@ -473,29 +495,29 @@ func _update_status_label() -> void:
 		mode_str,
 		int(SaveState.gold),
 		_count_living_enemies(),
-		int(h.hp) if h else 0, int(h.max_hp) if h else 0,
-		int(e.hp) if e else 0, int(e.max_hp) if e else 0,
+		int(h.unit_hp) if h else 0, int(h.unit_max_hp) if h else 0,
+		int(e.unit_hp) if e else 0, int(e.unit_max_hp) if e else 0,
 	]
 
 func _get_occupied_map(exclude_unit: Variant) -> Dictionary:
 	var occ: Dictionary = {}
 	for u in allies:
-		if u != null and u.hp > 0 and u != exclude_unit:
-			occ[u.grid_pos] = {"faction": "ally", "unit": u}
+		if u != null and u.unit_hp > 0 and u != exclude_unit:
+			occ[u.unit_grid_pos] = {"faction": "ally", "unit": u}
 	for u in enemies:
-		if u != null and u.hp > 0 and u != exclude_unit:
-			occ[u.grid_pos] = {"faction": "enemy", "unit": u}
+		if u != null and u.unit_hp > 0 and u != exclude_unit:
+			occ[u.unit_grid_pos] = {"faction": "enemy", "unit": u}
 	return occ
 
 func _check_victory() -> bool:
 	for e in enemies:
-		if e != null and e.hp > 0:
+		if e != null and e.unit_hp > 0:
 			return false
 	return true
 
 func _check_defeat() -> bool:
 	for a in allies:
-		if a != null and a.unit_id == "unit_vanguard_01" and a.hp <= 0:
+		if a != null and a.unit_id == "unit_vanguard_01" and a.unit_hp <= 0:
 			return true
 	return false
 
@@ -520,9 +542,9 @@ func register_treasure_chest(chest: Dictionary) -> void:
 func spawn_chapter_unit(unit_entry: Dictionary, is_ally: bool, coords: Vector2i, world_pos: Vector2) -> void:
 	var u := DummyUnit.new()
 	u.unit_id = str(unit_entry.get("unit_id", "unit_unknown"))
-	u.faction = "ally" if is_ally else "enemy"
-	u.class_id = str(unit_entry.get("archetype", "vanguard" if is_ally else "soldier"))
-	u.grid_pos = coords
+	u.unit_faction = "ally" if is_ally else "enemy"
+	u.unit_class_id = str(unit_entry.get("archetype", "vanguard" if is_ally else "soldier"))
+	u.unit_grid_pos = coords
 	u.position = world_pos
 	add_child(u)
 	if is_ally:

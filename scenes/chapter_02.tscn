@@ -13,4 +13,4 @@ script = ExtResource("2_handlers")
 bootstrap_path = NodePath("..")
 battle_scene_path = NodePath("..")
 secret_shop_ui_path = NodePath("../UI/SecretShopModal")
-warn_on_missing_nodes = true
+warn_on_missing_nodes = false

@@ -19,7 +19,7 @@ static func evaluate(
 	if unit_node == null or save_state == null:
 		return out
 
-	var cell: Vector2i = unit_node.grid_pos
+	var cell: Vector2i = unit_node.unit_grid_pos
 	out["promote"] = _eval_promote(unit_node, campaign_spec)
 	out["secret_shop"] = _eval_secret_shop(cell, chapter_number, campaign_spec, save_state)
 	out["search"] = _eval_search(cell, chapter_data, save_state)
@@ -30,9 +30,9 @@ static func _eval_promote(unit_node: Node, campaign_spec: Dictionary) -> Diction
 	var unit_snapshot := {
 		"id": unit_id,
 		"unit_id": unit_id,
-		"class_id": str(unit_node.class_id) if "class_id" in unit_node else "",
-		"level": int(unit_node.level),
-		"inventory": (unit_node.inventory as Array) if "inventory" in unit_node else [],
+		"class_id": str(unit_node.unit_class_id) if "unit_class_id" in unit_node else "",
+		"level": int(unit_node.unit_level),
+		"inventory": (unit_node.unit_inventory as Array) if "unit_inventory" in unit_node else [],
 	}
 	var rules: Array = campaign_spec.get("promotion_rules", [])
 	var matched_rule: Dictionary = {}

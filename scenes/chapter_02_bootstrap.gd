@@ -1,22 +1,25 @@
 extends Node2D
 
-const ChapterDataLoader := preload("res://scripts/chapter_data_loader.gd")
-
+const DEFAULT_CHAPTER_NUMBER := 2
+const DEFAULT_SAVE_SLOT := 1
+const DEFAULT_TOTAL_CHAPTERS := 2
+const AUTOLOAD_SAVE_STATE := "SaveState"
+const AUTOLOAD_TRANSITION_CONTROLLER := "ChapterTransitionController"
 signal chapter_initialized(chapter_number: int, chapter_data: Dictionary)
 signal unit_spawn_requested(unit_entry: Dictionary, is_ally: bool)
 signal hidden_tile_registered(tile_entry: Dictionary)
 signal secret_shop_initialized(shop_id: String, stock: Dictionary)
 
-@export var chapter_number: int = 2
-@export var save_slot: int = 1
+@export var chapter_number: int = DEFAULT_CHAPTER_NUMBER
+@export var save_slot: int = DEFAULT_SAVE_SLOT
 @export var campaign_spec: Dictionary = {
-	"total_chapters": 2,
+	"total_chapters": DEFAULT_TOTAL_CHAPTERS,
 	"ending_flags": [],
 }
 
 @export var turn_controller_path: NodePath = NodePath("")
-@export var save_state_autoload_name: String = "SaveState"
-@export var transition_controller_autoload_name: String = "ChapterTransitionController"
+@export var save_state_autoload_name: String = AUTOLOAD_SAVE_STATE
+@export var transition_controller_autoload_name: String = AUTOLOAD_TRANSITION_CONTROLLER
 
 var chapter_data: Dictionary = {}
 var _bootstrapped: bool = false

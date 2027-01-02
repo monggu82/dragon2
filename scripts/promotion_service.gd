@@ -28,12 +28,12 @@ static func apply_promotion(unit_node: Node, rule: Dictionary, save_state: Node 
 	if unit_node == null or rule.is_empty():
 		return {"ok": false, "reasons": ["invalid_target"]}
 	var unit_id := str(unit_node.unit_id)
-	var current_inv: Array = (unit_node.inventory as Array).duplicate()
+	var current_inv: Array = (unit_node.unit_inventory as Array).duplicate()
 	var check := can_promote({
 		"id": unit_id,
 		"unit_id": unit_id,
-		"class_id": str(unit_node.class_id) if "class_id" in unit_node else "",
-		"level": int(unit_node.level),
+		"class_id": str(unit_node.unit_class_id) if "unit_class_id" in unit_node else "",
+		"level": int(unit_node.unit_level),
 		"inventory": current_inv,
 	}, rule)
 	if not bool(check.get("ok", false)):
@@ -55,22 +55,22 @@ static func apply_promotion(unit_node: Node, rule: Dictionary, save_state: Node 
 	for g in granted_items:
 		next_inv.append(g)
 	var delta: Dictionary = rule.get("stat_delta", {})
-	var old_class := str(unit_node.class_id) if "class_id" in unit_node else ""
+	var old_class := str(unit_node.unit_class_id) if "unit_class_id" in unit_node else ""
 	var new_class := str(rule.get("to_class", old_class))
-	var new_tier := int(rule.get("to_tier", (int(unit_node.tier) if "tier" in unit_node else 0) + 1))
-	var prev_max_hp := int(unit_node.max_hp)
-	var prev_hp := int(unit_node.hp)
+	var new_tier := int(rule.get("to_tier", (int(unit_node.unit_tier) if "unit_tier" in unit_node else 0) + 1))
+	var prev_max_hp := int(unit_node.unit_max_hp)
+	var prev_hp := int(unit_node.unit_hp)
 	var next_max_hp := maxi(1, prev_max_hp + int(delta.get("hp", 0)))
-	unit_node.class_id = new_class
-	if "tier" in unit_node:
-		unit_node.tier = new_tier
-	unit_node.max_hp = next_max_hp
-	unit_node.hp = mini(next_max_hp, prev_hp + maxi(0, next_max_hp - prev_max_hp))
-	unit_node.atk = maxi(1, int(unit_node.atk) + int(delta.get("atk", 0)))
-	unit_node.def = maxi(0, int(unit_node.def) + int(delta.get("def", 0)))
-	unit_node.spd = maxi(1, int(unit_node.spd) + int(delta.get("spd", 0)))
-	unit_node.mov = maxi(1, int(unit_node.mov) + int(delta.get("mov", 0)))
-	unit_node.inventory = next_inv.duplicate()
+	unit_node.unit_class_id = new_class
+	if "unit_tier" in unit_node:
+		unit_node.unit_tier = new_tier
+	unit_node.unit_max_hp = next_max_hp
+	unit_node.unit_hp = mini(next_max_hp, prev_hp + maxi(0, next_max_hp - prev_max_hp))
+	unit_node.unit_atk = maxi(1, int(unit_node.unit_atk) + int(delta.get("atk", 0)))
+	unit_node.unit_def = maxi(0, int(unit_node.unit_def) + int(delta.get("def", 0)))
+	unit_node.unit_spd = maxi(1, int(unit_node.unit_spd) + int(delta.get("spd", 0)))
+	unit_node.unit_mov = maxi(1, int(unit_node.unit_mov) + int(delta.get("mov", 0)))
+	unit_node.unit_inventory = next_inv.duplicate()
 	if save_state != null:
 		ProgressionSystem.sync_unit_to_save(unit_node, save_state)
 	return {"ok": true, "unit_id": unit_id, "from_class": old_class, "to_class": new_class, "tier": new_tier, "consumed_items": consumed_items, "granted_items": granted_items}

@@ -59,15 +59,15 @@ func _begin_player_phase() -> void:
 
 func _find_next_ally() -> Node:
 	for u in _allies:
-		if u != null and u.hp > 0 and not _acted_unit_ids.has(str(u.unit_id)):
+		if u != null and u.unit_hp > 0 and not _acted_unit_ids.has(str(u.unit_id)):
 			return u
 	return null
 
 func move_active_unit(target_cell: Vector2i) -> void:
 	if active_unit == null or phase != Phase.PLAYER_ACTION_MENU:
 		return
-	var path: Array[Vector2i] = [active_unit.grid_pos, target_cell]
-	active_unit.grid_pos = target_cell
+	var path: Array[Vector2i] = [active_unit.unit_grid_pos, target_cell]
+	active_unit.unit_grid_pos = target_cell
 	unit_moved.emit(active_unit, path)
 	_set_phase(Phase.PLAYER_ACTION_MENU)
 
@@ -76,9 +76,9 @@ func request_attack_targets() -> Array[Vector2i]:
 		return []
 	var occ: Dictionary = _get_occupied_cb.call(null)
 	var cells := _pathfinder.compute_attack_range(
-		active_unit.grid_pos,
-		active_unit.min_range,
-		active_unit.max_range,
+		active_unit.unit_grid_pos,
+		active_unit.unit_min_range,
+		active_unit.unit_max_range,
 		_map_size,
 		occ,
 		"enemy",
@@ -89,12 +89,12 @@ func request_attack_targets() -> Array[Vector2i]:
 	return cells
 
 func execute_player_attack(target_unit: Node) -> bool:
-	if active_unit == null or target_unit == null or target_unit.hp <= 0:
+	if active_unit == null or target_unit == null or target_unit.unit_hp <= 0:
 		return false
-	var dmg := maxi(1, int(active_unit.atk) - int(target_unit.def))
-	target_unit.hp = maxi(0, int(target_unit.hp) - dmg)
+	var dmg := maxi(1, int(active_unit.unit_atk) - int(target_unit.unit_def))
+	target_unit.unit_hp = maxi(0, int(target_unit.unit_hp) - dmg)
 	if _apply_exp_cb.is_valid():
-		_apply_exp_cb.call(active_unit, 50 if target_unit.hp > 0 else 100)
+		_apply_exp_cb.call(active_unit, 50 if target_unit.unit_hp > 0 else 100)
 	wait_active_unit()
 	return true
 
@@ -107,15 +107,15 @@ func _begin_enemy_phase() -> void:
 	_set_phase(Phase.ENEMY_TURN)
 	# 최소 적 AI: 인접한 아군 1명 공격
 	for e in _enemies:
-		if e == null or e.hp <= 0:
+		if e == null or e.unit_hp <= 0:
 			continue
 		for a in _allies:
-			if a == null or a.hp <= 0:
+			if a == null or a.unit_hp <= 0:
 				continue
-			var dist := absi(e.grid_pos.x - a.grid_pos.x) + absi(e.grid_pos.y - a.grid_pos.y)
-			if dist <= e.max_range:
-				var dmg := maxi(1, int(e.atk) - int(a.def))
-				a.hp = maxi(0, int(a.hp) - dmg)
+			var dist := absi(e.unit_grid_pos.x - a.unit_grid_pos.x) + absi(e.unit_grid_pos.y - a.unit_grid_pos.y)
+			if dist <= e.unit_max_range:
+				var dmg := maxi(1, int(e.unit_atk) - int(a.unit_def))
+				a.unit_hp = maxi(0, int(a.unit_hp) - dmg)
 				break
 	turn_number += 1
 	_acted_unit_ids.clear()
