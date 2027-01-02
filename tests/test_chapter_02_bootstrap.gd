@@ -3,6 +3,7 @@ extends SceneTree
 const SAVE_STATE_SCRIPT := preload("res://autoload/save_state.gd")
 const CONTROLLER_SCRIPT := preload("res://autoload/chapter_transition_controller.gd")
 const BOOTSTRAP_SCRIPT := preload("res://scenes/chapter_02_bootstrap.gd")
+const HANDLERS_SCRIPT := preload("res://scenes/chapter_02_handlers.gd")
 
 var _failures: Array[String] = []
 
@@ -22,9 +23,13 @@ func _initialize() -> void:
 	bootstrap.save_state_autoload_name = "SaveState"
 	bootstrap.transition_controller_autoload_name = "ChapterTransitionController"
 	root.add_child(bootstrap)
-	bootstrap.run_bootstrap(root, save_state, controller, null)
 
-	print("[DBG] resolved save_state=", save_state, " controller=", controller)
+	var handlers: Node = HANDLERS_SCRIPT.new()
+	handlers.name = "Handlers"
+	bootstrap.add_child(handlers)
+	handlers.connect_to_bootstrap(bootstrap)
+
+	bootstrap.run_bootstrap(root, save_state, controller, null)
 
 	# 1) Chapter sync & turn_number reset
 	if save_state.chapter != 2 or save_state.turn_number != 1:
@@ -40,6 +45,14 @@ func _initialize() -> void:
 	# 3) TransitionController should be bound with chapter_number == 2
 	if int(controller.get("_current_chapter")) != 2:
 		_failures.append("ChapterTransitionController not bound to chapter 2 (got=%s)" % str(controller.get("_current_chapter")))
+
+	# 4) Handlers should have received all 3 signals
+	if handlers.spawned_units.size() != 5:
+		_failures.append("expected 5 spawned units, got %d" % handlers.spawned_units.size())
+	if handlers.registered_hidden_tiles.size() != 2:
+		_failures.append("expected 2 hidden tiles, got %d" % handlers.registered_hidden_tiles.size())
+	if not handlers.active_shop_stocks.has("shop_ch02_hidden"):
+		_failures.append("handlers did not receive shop_ch02_hidden stock")
 
 	bootstrap.queue_free()
 	controller.queue_free()

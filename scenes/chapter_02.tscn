@@ -1,7 +1,15 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scenes/chapter_02_bootstrap.gd" id="1_bootstrap"]
+[ext_resource type="Script" path="res://scenes/chapter_02_handlers.gd" id="2_handlers"]
 
 [node name="Chapter02" type="Node2D"]
 script = ExtResource("1_bootstrap")
 chapter_number = 2
+
+[node name="Handlers" type="Node" parent="."]
+script = ExtResource("2_handlers")
+bootstrap_path = NodePath("..")
+unit_spawner_path = NodePath("../UnitSpawner")
+hidden_tile_system_path = NodePath("../HiddenTileSystem")
+secret_shop_ui_path = NodePath("../SecretShopUI")
